@@ -86,6 +86,15 @@
   color: #FFFFFF;
 }
 
+.order-offline-banner {
+  background: #FEF3C7;
+  color: #78350F;
+  border-bottom: 1.5px solid #F59E0B;
+  padding: 10px 22px;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
 /* Body */
 .order-drawer-body {
   flex: 1 1 auto;
@@ -279,11 +288,19 @@
 
 /* Customer Fields */
 .order-extra-fields {
-  padding-top: 14px;
+  padding-top: 16px;
   border-top: 1px dashed var(--border-light);
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.order-section-subtitle {
+  font-family: var(--font-heading);
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text-heading);
+  margin: 0 0 2px;
 }
 
 .order-field-group {
@@ -296,6 +313,10 @@
   font-size: 0.8rem;
   font-weight: 700;
   color: var(--text-heading);
+}
+
+.required-mark {
+  color: var(--primary);
 }
 
 .order-field-input,
@@ -318,8 +339,84 @@
   background: #FFFFFF;
 }
 
+.order-field-group.has-error .order-field-input,
+.order-field-group.has-error .order-field-textarea {
+  border-color: var(--primary);
+  background: #FFF5F7;
+}
+
+.order-field-error {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--primary);
+}
+
 .order-field-textarea {
   resize: vertical;
+}
+
+/* Fulfilment Toggle */
+.fulfilment-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.fulfilment-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--secondary-border);
+  background: #FFFFFF;
+  color: var(--secondary);
+  font-size: 0.88rem;
+  font-weight: 700;
+  transition: var(--transition);
+}
+
+.fulfilment-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.fulfilment-btn.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #FFFFFF;
+  box-shadow: 0 6px 16px rgba(229, 0, 80, 0.2);
+}
+
+.pickup-info-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: var(--bg-warm-cream);
+  border: 1.5px solid var(--secondary-border);
+  border-left: 4px solid var(--secondary);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 0.82rem;
+}
+
+.pickup-info-icon {
+  font-size: 1.1rem;
+  line-height: 1.2;
+}
+
+.pickup-info-box strong {
+  display: block;
+  color: var(--secondary);
+  margin-bottom: 2px;
+}
+
+.pickup-info-box p {
+  margin: 0;
+  color: var(--text-body);
+  line-height: 1.4;
 }
 
 /* Footer */
@@ -342,6 +439,15 @@
   justify-content: space-between;
   font-size: 0.9rem;
   color: var(--text-body);
+}
+
+.summary-fulfilment-pill {
+  font-size: 0.8rem;
+  color: var(--secondary);
+  background: #FFFFFF;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--secondary-border);
 }
 
 .summary-total-row {

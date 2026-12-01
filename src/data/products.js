@@ -24,14 +24,63 @@ export const formatNaira = (amount) => {
   return `₦${amount.toLocaleString('en-NG')}`;
 };
 
+export const validateCustomerOrderDetails = (details = {}) => {
+  const errors = {};
+  const fullName = (details.fullName || '').trim();
+  const phoneNumber = (details.phoneNumber || '').trim();
+  const fulfilmentMethod = details.fulfilmentMethod === 'pickup' ? 'pickup' : 'delivery';
+  const deliveryAddress = (details.deliveryAddress || '').trim();
+  const deliveryArea = (details.deliveryArea || '').trim();
+
+  if (fullName.length < 2) {
+    errors.fullName = 'Please enter your full name.';
+  }
+
+  const digitsOnly = phoneNumber.replace(/\D/g, '');
+  if (!phoneNumber) {
+    errors.phoneNumber = 'Please enter your phone number.';
+  } else if (digitsOnly.length < 10 || digitsOnly.length > 15) {
+    errors.phoneNumber = 'Please enter a valid phone number (e.g. 08012345678).';
+  }
+
+  if (fulfilmentMethod === 'delivery') {
+    if (deliveryAddress.length < 4) {
+      errors.deliveryAddress = 'Please enter your delivery street/house address.';
+    }
+    if (deliveryArea.length < 2) {
+      errors.deliveryArea = 'Please enter your area or location (e.g. Zoo Road, Tarauni).';
+    }
+  }
+
+  return {
+    isValid: Object.keys(errors).length === 0,
+    errors,
+  };
+};
+
 export const buildMultiProductWhatsAppMessage = (
   orderItems = [],
-  customerName = '',
-  deliveryNote = ''
+  customerDetailsOrName = '',
+  legacyDeliveryNote = ''
 ) => {
   if (!Array.isArray(orderItems) || orderItems.length === 0) {
     return '';
   }
+
+  const details =
+    typeof customerDetailsOrName === 'object' && customerDetailsOrName !== null
+      ? customerDetailsOrName
+      : {
+          fullName: customerDetailsOrName || '',
+          instructions: legacyDeliveryNote || '',
+        };
+
+  const fullName = (details.fullName || '').trim();
+  const phoneNumber = (details.phoneNumber || '').trim();
+  const fulfilmentMethod = details.fulfilmentMethod;
+  const deliveryAddress = (details.deliveryAddress || '').trim();
+  const deliveryArea = (details.deliveryArea || '').trim();
+  const instructions = (details.instructions || details.deliveryNote || '').trim();
 
   const pricedItems = orderItems.filter((item) => typeof item.unitPrice === 'number');
   const customItems = orderItems.filter((item) => typeof item.unitPrice !== 'number');
@@ -45,12 +94,37 @@ export const buildMultiProductWhatsAppMessage = (
   lines.push(
     pricedItems.length > 0
       ? 'I would like to place an order:'
-      : 'I would like to request price confirmation / a quote for:'
+      : 'I would like to request price confirmation / a quotation for:'
   );
 
-  if (customerName && customerName.trim()) {
+  const hasCustomerSection =
+    fullName || phoneNumber || fulfilmentMethod === 'delivery' || fulfilmentMethod === 'pickup';
+
+  if (hasCustomerSection) {
     lines.push('');
-    lines.push(`*Customer Name:* ${customerName.trim()}`);
+    lines.push('*Customer & Fulfilment Details:*');
+    if (fullName) {
+      lines.push(`Name: ${fullName}`);
+    }
+    if (phoneNumber) {
+      lines.push(`Phone: ${phoneNumber}`);
+    }
+    if (fulfilmentMethod === 'delivery') {
+      lines.push('Fulfilment: Delivery');
+      if (deliveryAddress) {
+        lines.push(`Delivery Address: ${deliveryAddress}`);
+      }
+      if (deliveryArea) {
+        lines.push(`Area / Location: ${deliveryArea}`);
+      }
+    } else if (fulfilmentMethod === 'pickup') {
+      lines.push(`Fulfilment: Pickup (${BRAND_INFO.location}, Kano)`);
+    }
+    if (instructions) {
+      lines.push(
+        `${fulfilmentMethod === 'pickup' ? 'Pickup Note' : 'Delivery Instructions'}: ${instructions}`
+      );
+    }
   }
 
   lines.push('');
@@ -65,12 +139,8 @@ export const buildMultiProductWhatsAppMessage = (
         `   Qty: ${item.quantity} × ${formatNaira(item.unitPrice)} = ${formatNaira(subtotal)}`
       );
     } else {
-      const note =
-        item.orderType === 'quote'
-          ? 'Custom price — Quotation requested'
-          : 'Price confirmation required';
       lines.push(`${index + 1}. *${label}*`);
-      lines.push(`   Qty: ${item.quantity} — _${note}_`);
+      lines.push(`   Qty: ${item.quantity} — _Custom price (Quotation required)_`);
     }
   });
 
@@ -84,31 +154,47 @@ export const buildMultiProductWhatsAppMessage = (
     lines.push(
       `_(Plus ${customItems.length} custom-priced ${
         customItems.length === 1 ? 'item' : 'items'
-      } requiring price confirmation / quote)_`
+      } requiring quotation)_`
     );
   }
 
-  if (deliveryNote && deliveryNote.trim()) {
+  if (!hasCustomerSection && instructions) {
     lines.push('');
-    lines.push(`*Note / Delivery Details:* ${deliveryNote.trim()}`);
+    lines.push(`*Note / Delivery Details:* ${instructions}`);
   }
 
   lines.push('');
-  lines.push('Please confirm availability and preparation time. Thank you!');
+  lines.push('Please confirm availability and total. Thank you!');
 
   return lines.join('\n');
 };
 
 export const createMultiProductWhatsAppLink = (
   orderItems = [],
-  customerName = '',
-  deliveryNote = ''
+  customerDetailsOrName = '',
+  legacyDeliveryNote = ''
 ) => {
-  const message = buildMultiProductWhatsAppMessage(orderItems, customerName, deliveryNote);
+  const message = buildMultiProductWhatsAppMessage(
+    orderItems,
+    customerDetailsOrName,
+    legacyDeliveryNote
+  );
   if (!message) {
     return '';
   }
   return `https://wa.me/${BRAND_INFO.whatsappNumber}?text=${encodeURIComponent(message)}`;
+};
+
+export const createReviewWhatsAppLink = () => {
+  const text = [
+    'Hello Sweet Cravings! 👋',
+    'I would like to share my experience / review about your treats:',
+    '',
+    'My Name:',
+    'What I Ordered:',
+    'My Feedback / Review:',
+  ].join('\n');
+  return `https://wa.me/${BRAND_INFO.whatsappNumber}?text=${encodeURIComponent(text)}`;
 };
 
 export const createWhatsAppOrderLink = (product, customerName = '', deliveryNote = '') => {

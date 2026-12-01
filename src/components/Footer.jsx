@@ -65,6 +65,9 @@ const Footer = ({ onSelectCategory }) => {
               <a href="#about">About Sweet Cravings</a>
             </li>
             <li>
+              <a href="#reviews">Customer Reviews</a>
+            </li>
+            <li>
               <a href="#contact">Contact &amp; Location</a>
             </li>
           </ul>
