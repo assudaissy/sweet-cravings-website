@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import './App.css';
+import { OrderProvider } from './context/OrderContext';
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
 import CategoriesSection from './components/CategoriesSection';
@@ -9,6 +10,7 @@ import AboutSection from './components/AboutSection';
 import ContactSection from './components/ContactSection';
 import Footer from './components/Footer';
 import FloatingWhatsApp from './components/FloatingWhatsApp';
+import OrderDrawer from './components/OrderDrawer';
 
 function App() {
   const [activeCategory, setActiveCategory] = useState('all');
@@ -18,39 +20,44 @@ function App() {
   };
 
   return (
-    <div className="sweet-cravings-app">
-      {/* 1. Navigation bar with logo and links */}
-      <Navbar />
+    <OrderProvider>
+      <div className="sweet-cravings-app">
+        {/* 1. Navigation bar with logo and links */}
+        <Navbar />
 
-      <main id="main-content">
-        {/* 2. Hero section with headline, food imagery, and WhatsApp CTA */}
-        <Hero />
+        <main id="main-content">
+          {/* 2. Hero section with headline, food imagery, and WhatsApp CTA */}
+          <Hero />
 
-        {/* 3. Product categories with attractive images */}
-        <CategoriesSection onSelectCategory={handleSelectCategory} />
+          {/* 3. Product categories with attractive images */}
+          <CategoriesSection onSelectCategory={handleSelectCategory} />
 
-        {/* 4. Featured products */}
-        <FeaturedProducts />
+          {/* 4. Featured products */}
+          <FeaturedProducts />
 
-        {/* Product Catalogue with full menu and category/search filters */}
-        <ProductCatalogue
-          activeCategory={activeCategory}
-          onSelectCategory={handleSelectCategory}
-        />
+          {/* Product Catalogue with full menu and category/search filters */}
+          <ProductCatalogue
+            activeCategory={activeCategory}
+            onSelectCategory={handleSelectCategory}
+          />
 
-        {/* 5. About Sweet Cravings section */}
-        <AboutSection />
+          {/* 5. About Sweet Cravings section */}
+          <AboutSection />
 
-        {/* 6. Contact section with phone, Instagram, and location */}
-        <ContactSection />
-      </main>
+          {/* 6. Contact section with phone, Instagram, and location */}
+          <ContactSection />
+        </main>
 
-      {/* 7. Footer */}
-      <Footer onSelectCategory={handleSelectCategory} />
+        {/* 7. Footer */}
+        <Footer onSelectCategory={handleSelectCategory} />
 
-      {/* Persistent Floating WhatsApp Order Button */}
-      <FloatingWhatsApp />
-    </div>
+        {/* Persistent Floating WhatsApp / Order Bar */}
+        <FloatingWhatsApp />
+
+        {/* Slide-over Multi-Product Order Summary Drawer */}
+        <OrderDrawer />
+      </div>
+    </OrderProvider>
   );
 }
 

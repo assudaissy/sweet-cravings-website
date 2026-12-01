@@ -19,6 +19,11 @@
   border-color: rgba(229, 0, 80, 0.35);
 }
 
+.product-card.is-in-order {
+  border-color: var(--primary);
+  box-shadow: 0 10px 26px rgba(229, 0, 80, 0.12);
+}
+
 /* Image Container */
 .product-image-container {
   position: relative;
@@ -122,8 +127,72 @@
   font-size: 0.88rem;
   color: var(--text-body);
   line-height: 1.55;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
   flex-grow: 1;
+}
+
+/* Size / Pack Options Selector */
+.product-variant-selector {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  background: var(--bg-soft-pink);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
+}
+
+.variant-label {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--secondary);
+  margin-bottom: 6px;
+}
+
+.variant-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.variant-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: var(--radius-full);
+  background: #FFFFFF;
+  color: var(--secondary);
+  border: 1.5px solid var(--secondary-border);
+  transition: var(--transition);
+}
+
+.variant-pill:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.variant-pill.active {
+  background: var(--secondary);
+  border-color: var(--secondary);
+  color: #FFFFFF;
+}
+
+.variant-qty-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: var(--radius-full);
+  background: var(--primary);
+  color: #FFFFFF;
+  font-size: 0.68rem;
+  font-weight: 800;
 }
 
 /* Footer & Order Button */
@@ -134,13 +203,14 @@
   padding-top: 16px;
   border-top: 1px dashed var(--border-light);
   gap: 12px;
+  flex-wrap: wrap;
 }
 
 .product-price-wrapper {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  max-width: 65%;
+  flex: 1 1 120px;
 }
 
 .price-label {
@@ -156,7 +226,7 @@
 }
 
 .price-exact {
-  font-size: 1.25rem;
+  font-size: 1.18rem;
   font-weight: 800;
   color: var(--primary);
   letter-spacing: -0.01em;
@@ -164,7 +234,7 @@
 }
 
 .price-contact {
-  font-size: 0.88rem;
+  font-size: 0.85rem;
   font-weight: 700;
   color: var(--secondary);
   background: var(--bg-warm-cream);
@@ -185,13 +255,103 @@
   margin-top: 2px;
 }
 
-.product-order-btn {
-  padding: 9px 18px;
-  font-size: 0.88rem;
-  border-radius: var(--radius-full);
+.product-action-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   flex-shrink: 0;
 }
 
-.wa-icon-sm {
-  flex-shrink: 0;
+.product-order-btn {
+  padding: 9px 16px;
+  font-size: 0.86rem;
+  border-radius: var(--radius-full);
+  gap: 6px;
+}
+
+.add-plus-icon {
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* Added State Stepper on Card */
+.card-added-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+
+.card-qty-stepper {
+  display: inline-flex;
+  align-items: center;
+  background: var(--primary-light);
+  border: 1.5px solid var(--primary);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+
+.qty-step-btn {
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--primary);
+  font-size: 1rem;
+  font-weight: 800;
+  padding: 0;
+}
+
+.qty-step-btn:hover:not(:disabled) {
+  background: var(--primary);
+  color: #FFFFFF;
+}
+
+.qty-step-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.qty-step-value {
+  min-width: 26px;
+  text-align: center;
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--secondary);
+}
+
+.card-added-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.card-view-order-link {
+  background: none;
+  padding: 0;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.card-view-order-link:hover {
+  color: var(--secondary);
+}
+
+.card-remove-btn {
+  background: none;
+  padding: 0;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.card-remove-btn:hover {
+  color: var(--primary);
+  text-decoration: underline;
 }

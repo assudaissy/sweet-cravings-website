@@ -1,9 +1,35 @@
 import { useState } from 'react';
-import { createGeneralWhatsAppLink } from '../data/products';
+import { createGeneralWhatsAppLink, formatNaira } from '../data/products';
+import { useOrder } from '../context/OrderContext';
 import './FloatingWhatsApp.css';
 
 const FloatingWhatsApp = () => {
   const [isHovered, setIsHovered] = useState(false);
+  const { totalItemsCount, pricedTotal, hasCustomPriceItems, openOrder } = useOrder();
+
+  if (totalItemsCount > 0) {
+    return (
+      <div className="floating-order-bar-wrap">
+        <button
+          type="button"
+          className="floating-order-bar"
+          onClick={openOrder}
+          aria-label={`View your order (${totalItemsCount} items)`}
+        >
+          <span className="floating-order-badge">{totalItemsCount}</span>
+          <span className="floating-order-text">
+            <strong>View Order</strong>
+            <span className="floating-order-total">
+              {pricedTotal > 0 ? formatNaira(pricedTotal) : ''}
+              {pricedTotal > 0 && hasCustomPriceItems ? ' + Quote' : ''}
+              {pricedTotal === 0 && hasCustomPriceItems ? 'Quote items' : ''}
+            </span>
+          </span>
+          <span className="floating-order-cta">Order on WhatsApp →</span>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="floating-wa-wrapper">

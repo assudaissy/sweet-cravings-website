@@ -157,12 +157,53 @@
 .nav-actions {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
+}
+
+.nav-order-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--primary-light);
+  color: var(--secondary);
+  border: 1.5px solid var(--border-light);
+  padding: 9px 14px;
+  border-radius: var(--radius-full);
+  font-size: 0.88rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.nav-order-btn:hover,
+.nav-order-btn.has-items {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: #FFFFFF;
+  box-shadow: var(--shadow-sm);
+}
+
+.nav-order-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  background: var(--secondary);
+  color: #FFFFFF;
+  font-size: 0.76rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.nav-order-btn.has-items .nav-order-badge {
+  background: var(--primary);
 }
 
 .nav-cta {
-  padding: 10px 22px;
-  font-size: 0.9rem;
+  padding: 10px 20px;
+  font-size: 0.88rem;
 }
 
 .wa-icon {
@@ -304,6 +345,21 @@
 }
 
 /* Responsive Media Queries */
+@media (max-width: 1180px) {
+  .nav-links {
+    gap: 18px;
+  }
+
+  .nav-link {
+    font-size: 0.9rem;
+  }
+
+  .nav-cta {
+    padding: 9px 14px;
+    font-size: 0.84rem;
+  }
+}
+
 @media (max-width: 992px) {
   .nav-links {
     display: none;
@@ -328,16 +384,25 @@
   }
 
   .brand-logo-img {
-    width: 48px;
-    height: 48px;
+    width: 46px;
+    height: 46px;
     border-radius: 10px;
   }
 
   .brand-name {
-    font-size: 1.3rem;
+    font-size: 1.2rem;
   }
 
   .brand-tagline {
-    font-size: 0.68rem;
+    font-size: 0.64rem;
+  }
+
+  .nav-order-btn {
+    padding: 7px 10px;
+    gap: 6px;
+  }
+
+  .nav-order-label {
+    display: none;
   }
 }

@@ -14,6 +14,103 @@ export const BRAND_INFO = {
   secondaryColor: '#54220D',
 };
 
+export const getOrderKey = (productId, optionId = null) =>
+  optionId ? `${productId}__${optionId}` : productId;
+
+export const formatNaira = (amount) => {
+  if (typeof amount !== 'number' || Number.isNaN(amount)) {
+    return '';
+  }
+  return `₦${amount.toLocaleString('en-NG')}`;
+};
+
+export const buildMultiProductWhatsAppMessage = (
+  orderItems = [],
+  customerName = '',
+  deliveryNote = ''
+) => {
+  if (!Array.isArray(orderItems) || orderItems.length === 0) {
+    return '';
+  }
+
+  const pricedItems = orderItems.filter((item) => typeof item.unitPrice === 'number');
+  const customItems = orderItems.filter((item) => typeof item.unitPrice !== 'number');
+  const pricedTotal = pricedItems.reduce(
+    (sum, item) => sum + item.unitPrice * item.quantity,
+    0
+  );
+
+  const lines = [];
+  lines.push('Hello Sweet Cravings! 👋');
+  lines.push(
+    pricedItems.length > 0
+      ? 'I would like to place an order:'
+      : 'I would like to request price confirmation / a quote for:'
+  );
+
+  if (customerName && customerName.trim()) {
+    lines.push('');
+    lines.push(`*Customer Name:* ${customerName.trim()}`);
+  }
+
+  lines.push('');
+  lines.push('*Order Items:*');
+
+  orderItems.forEach((item, index) => {
+    const label = item.displayName || item.name;
+    if (typeof item.unitPrice === 'number') {
+      const subtotal = item.unitPrice * item.quantity;
+      lines.push(`${index + 1}. *${label}*`);
+      lines.push(
+        `   Qty: ${item.quantity} × ${formatNaira(item.unitPrice)} = ${formatNaira(subtotal)}`
+      );
+    } else {
+      const note =
+        item.orderType === 'quote'
+          ? 'Custom price — Quotation requested'
+          : 'Price confirmation required';
+      lines.push(`${index + 1}. *${label}*`);
+      lines.push(`   Qty: ${item.quantity} — _${note}_`);
+    }
+  });
+
+  lines.push('');
+
+  if (pricedItems.length > 0) {
+    lines.push(`*Total (Priced Items):* ${formatNaira(pricedTotal)}`);
+  }
+
+  if (customItems.length > 0) {
+    lines.push(
+      `_(Plus ${customItems.length} custom-priced ${
+        customItems.length === 1 ? 'item' : 'items'
+      } requiring price confirmation / quote)_`
+    );
+  }
+
+  if (deliveryNote && deliveryNote.trim()) {
+    lines.push('');
+    lines.push(`*Note / Delivery Details:* ${deliveryNote.trim()}`);
+  }
+
+  lines.push('');
+  lines.push('Please confirm availability and preparation time. Thank you!');
+
+  return lines.join('\n');
+};
+
+export const createMultiProductWhatsAppLink = (
+  orderItems = [],
+  customerName = '',
+  deliveryNote = ''
+) => {
+  const message = buildMultiProductWhatsAppMessage(orderItems, customerName, deliveryNote);
+  if (!message) {
+    return '';
+  }
+  return `https://wa.me/${BRAND_INFO.whatsappNumber}?text=${encodeURIComponent(message)}`;
+};
+
 export const createWhatsAppOrderLink = (product, customerName = '', deliveryNote = '') => {
   const name = typeof product === 'string' ? product : product.name;
   const price = typeof product === 'object' ? product.price : '';
@@ -101,6 +198,7 @@ export const PRODUCTS = [
     category: 'shawarma',
     categoryName: 'Shawarma',
     price: '₦2,000',
+    unitPrice: 2000,
     hasExactPrice: true,
     description: 'Familiar Nigerian-style toasted shawarma packed with tender seasoned shredded beef, fresh crunchy cabbage, and signature creamy garlic & chili sauce wrapped warm in foil.',
     image: '/images/beef-shawarma.jpg',
@@ -114,6 +212,7 @@ export const PRODUCTS = [
     category: 'shawarma',
     categoryName: 'Shawarma',
     price: '₦3,000',
+    unitPrice: 3000,
     hasExactPrice: true,
     description: 'Familiar Nigerian-style chicken shawarma loaded with juicy marinated grilled chicken, fresh veggies, and our creamy special dressing wrapped in toasted pita.',
     image: '/images/chicken-shawarma.jpg',
@@ -129,6 +228,7 @@ export const PRODUCTS = [
     category: 'cakes-desserts',
     categoryName: 'Cupcakes',
     price: '₦1,500',
+    unitPrice: 1500,
     hasExactPrice: true,
     description: 'Freshly baked golden, soft, and moist vanilla cupcakes baked to perfection in a convenient pack of 6.',
     image: '/images/plain-cupcakes-pack-6.jpg',
@@ -142,6 +242,7 @@ export const PRODUCTS = [
     category: 'cakes-desserts',
     categoryName: 'Cupcakes',
     price: '₦2,000',
+    unitPrice: 2000,
     hasExactPrice: true,
     description: 'Moist gourmet cupcakes topped with rich, beautiful swirls of sweet buttercream frosting, decorative pearls, and drizzle.',
     image: '/images/decorated-cupcakes.jpg',
@@ -157,6 +258,7 @@ export const PRODUCTS = [
     category: 'cakes-desserts',
     categoryName: 'Cakes',
     price: '₦4,000',
+    unitPrice: 4000,
     hasExactPrice: true,
     description: 'Small, simple, minimalist bento cake packed inside a cute lunchbox container. Clean pastel aesthetic piping with no clutter.',
     image: '/images/bento-cake.jpg',
@@ -170,6 +272,7 @@ export const PRODUCTS = [
     category: 'cakes-desserts',
     categoryName: 'Cakes',
     price: '₦2,000',
+    unitPrice: 2000,
     hasExactPrice: true,
     description: 'Ultra-moist tres leches style sponge cake soaked in sweet rich infused milk, topped with cloud-soft cream.',
     image: '/images/milk-cake.jpg',
@@ -183,6 +286,7 @@ export const PRODUCTS = [
     category: 'cakes-desserts',
     categoryName: 'Cakes',
     price: 'Custom price (Contact us for a quote)',
+    unitPrice: null,
     hasExactPrice: false,
     orderType: 'quote',
     description: 'Custom-designed celebration birthday cakes tailored to your theme, colors, and flavor preferences. Contact us for a personalized quote.',
@@ -197,6 +301,7 @@ export const PRODUCTS = [
     category: 'cakes-desserts',
     categoryName: 'Cakes',
     price: 'Contact us for price',
+    unitPrice: null,
     hasExactPrice: false,
     orderType: 'inquiry',
     description: 'Delicious individual slices of our freshly baked layered cakes with velvety frosting and soft crumb.',
@@ -213,6 +318,7 @@ export const PRODUCTS = [
     category: 'cakes-desserts',
     categoryName: 'Desserts',
     price: '₦2,000',
+    unitPrice: 2000,
     hasExactPrice: true,
     description: 'Chilled dessert cup layered with creamy Greek yogurt, crunchy granola, fresh fruit, and sweet honey drizzle.',
     image: '/images/parfait.jpg',
@@ -228,6 +334,11 @@ export const PRODUCTS = [
     category: 'other-products',
     categoryName: 'Small Chops',
     price: '₦500 / ₦1,000 depending on size',
+    unitPrice: null,
+    priceOptions: [
+      { id: 'regular', label: 'Regular', unitPrice: 500 },
+      { id: 'large', label: 'Large', unitPrice: 1000 },
+    ],
     hasExactPrice: true,
     optionsText: 'Regular: ₦500 | Large: ₦1,000',
     description: 'Realistic golden-brown Nigerian meat pie with buttery flaky crimped crust loaded with well-seasoned minced meat, tender potato cubes, and carrots.',
@@ -242,6 +353,8 @@ export const PRODUCTS = [
     category: 'other-products',
     categoryName: 'Small Chops',
     price: '4 pieces for ₦1,000',
+    unitPrice: 1000,
+    unitLabel: '4 pieces',
     hasExactPrice: true,
     description: 'Crispy golden fried Nigerian small chops: crunchy vegetable/meat spring rolls and spicy aromatic samosa pockets.',
     image: '/images/spring-rolls-and-samosa.jpg',
@@ -257,6 +370,8 @@ export const PRODUCTS = [
     category: 'other-products',
     categoryName: 'Small Chops',
     price: 'Pack of 8 — ₦1,500',
+    unitPrice: 1500,
+    unitLabel: 'Pack of 8',
     hasExactPrice: true,
     description: 'Familiar Nigerian round puff-puff pieces, fried to deep golden brown and generously coated with our sweet, shiny glossy sugar glaze.',
     image: '/images/glazed-puff-puff.jpg',
@@ -272,6 +387,8 @@ export const PRODUCTS = [
     category: 'doughnut-packs',
     categoryName: 'Doughnuts',
     price: 'Pack of 3 for ₦1,000',
+    unitPrice: 1000,
+    unitLabel: 'Pack of 3',
     hasExactPrice: true,
     description: 'Classic airy, golden round ring doughnuts fried fresh and dusted in fine sweet sugar crystals in a takeaway box.',
     image: '/images/ring-doughnuts.jpg',
@@ -285,6 +402,11 @@ export const PRODUCTS = [
     category: 'doughnut-packs',
     categoryName: 'Doughnuts',
     price: 'Pack of 2 for ₦2,000; Pack of 3 for ₦3,000',
+    unitPrice: null,
+    priceOptions: [
+      { id: 'pack-2', label: 'Pack of 2', unitPrice: 2000 },
+      { id: 'pack-3', label: 'Pack of 3', unitPrice: 3000 },
+    ],
     hasExactPrice: true,
     optionsText: 'Pack of 2: ₦2,000 | Pack of 3: ₦3,000',
     description: 'Pillowy-soft round doughnuts dusted with sugar and bursting with rich creamy custard, strawberry jam, or chocolate filling.',
@@ -299,6 +421,11 @@ export const PRODUCTS = [
     category: 'doughnut-packs',
     categoryName: 'Doughnuts',
     price: 'Pack of 2 for ₦2,000; Pack of 3 for ₦3,000',
+    unitPrice: null,
+    priceOptions: [
+      { id: 'pack-2', label: 'Pack of 2', unitPrice: 2000 },
+      { id: 'pack-3', label: 'Pack of 3', unitPrice: 3000 },
+    ],
     hasExactPrice: true,
     optionsText: 'Pack of 2: ₦2,000 | Pack of 3: ₦3,000',
     description: 'Freshly dipped in our signature sweet glaze that crackles with every soft, warm bite. Packed in an attractive takeaway box.',
@@ -315,6 +442,7 @@ export const PRODUCTS = [
     category: 'other-products',
     categoryName: 'Other Treats',
     price: 'Contact us for price',
+    unitPrice: null,
     hasExactPrice: false,
     orderType: 'inquiry',
     description: 'Golden, fluffy skillet pancakes made with rich vanilla batter, served warm and ready to satisfy your cravings.',

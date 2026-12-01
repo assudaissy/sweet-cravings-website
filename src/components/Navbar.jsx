@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
 import { BRAND_INFO, createGeneralWhatsAppLink } from '../data/products';
+import { useOrder } from '../context/OrderContext';
 import './Navbar.css';
 
 const Navbar = () => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { totalItemsCount, openOrder } = useOrder();
 
   useEffect(() => {
     const handleScroll = () => {
@@ -80,8 +82,26 @@ const Navbar = () => {
             </li>
           </ul>
 
-          {/* Action CTA & Mobile Toggle */}
+          {/* Action CTA, Order Bag & Mobile Toggle */}
           <div className="nav-actions">
+            <button
+              type="button"
+              className={`nav-order-btn ${totalItemsCount > 0 ? 'has-items' : ''}`}
+              onClick={() => {
+                closeMobileMenu();
+                openOrder();
+              }}
+              aria-label={`View your order (${totalItemsCount} items)`}
+            >
+              <svg className="bag-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
+                <line x1="3" y1="6" x2="21" y2="6" />
+                <path d="M16 10a4 4 0 0 1-8 0" />
+              </svg>
+              <span className="nav-order-label">My Order</span>
+              <span className="nav-order-badge">{totalItemsCount}</span>
+            </button>
+
             <a
               href={createGeneralWhatsAppLink('Hello Sweet Cravings! I want to order delicious treats.')}
               target="_blank"

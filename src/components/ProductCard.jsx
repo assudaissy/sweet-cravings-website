@@ -1,12 +1,33 @@
-import { createWhatsAppOrderLink } from '../data/products';
+import { useState } from 'react';
+import { formatNaira, getOrderKey } from '../data/products';
+import { useOrder } from '../context/OrderContext';
 import './ProductCard.css';
 
 const ProductCard = ({ product }) => {
   const isPriced = product.hasExactPrice;
-  const waUrl = createWhatsAppOrderLink(product);
+  const hasOptions = Array.isArray(product.priceOptions) && product.priceOptions.length > 0;
+  const [selectedOptionId, setSelectedOptionId] = useState(
+    hasOptions ? product.priceOptions[0].id : null
+  );
+
+  const {
+    orderItems,
+    addToOrder,
+    incrementQuantity,
+    decrementQuantity,
+    removeFromOrder,
+    openOrder,
+  } = useOrder();
+
+  const selectedOption = hasOptions
+    ? product.priceOptions.find((opt) => opt.id === selectedOptionId) || product.priceOptions[0]
+    : null;
+
+  const orderKey = getOrderKey(product.id, selectedOption ? selectedOption.id : null);
+  const cartItem = orderItems.find((item) => item.orderKey === orderKey);
 
   return (
-    <div className={`product-card ${product.isFeatured ? 'is-featured-card' : ''}`}>
+    <div className={`product-card ${product.isFeatured ? 'is-featured-card' : ''} ${cartItem ? 'is-in-order' : ''}`}>
       {/* Product Image & Badges */}
       <div className="product-image-container">
         <img
@@ -15,11 +36,10 @@ const ProductCard = ({ product }) => {
           className="product-image"
           loading="lazy"
           onError={(e) => {
-            // Fallback placeholder image if needed
             e.currentTarget.src = '/images/chicken-shawarma.jpg';
           }}
         />
-        
+
         {/* Badges container */}
         <div className="product-badges-top">
           {product.badge && (
@@ -43,6 +63,31 @@ const ProductCard = ({ product }) => {
         <h3 className="product-name">{product.name}</h3>
         <p className="product-description">{product.description}</p>
 
+        {/* Size / Pack Options Selector for multi-option products */}
+        {hasOptions && (
+          <div className="product-variant-selector" role="group" aria-label={`Select option for ${product.name}`}>
+            <span className="variant-label">Select Option:</span>
+            <div className="variant-pills">
+              {product.priceOptions.map((opt) => {
+                const optInOrder = orderItems.find(
+                  (item) => item.orderKey === getOrderKey(product.id, opt.id)
+                );
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`variant-pill ${selectedOption?.id === opt.id ? 'active' : ''}`}
+                    onClick={() => setSelectedOptionId(opt.id)}
+                  >
+                    <span>{opt.label} ({formatNaira(opt.unitPrice)})</span>
+                    {optInOrder && <span className="variant-qty-dot">{optInOrder.quantity}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Pricing & Order Section */}
         <div className="product-footer">
           <div className="product-price-wrapper">
@@ -50,23 +95,69 @@ const ProductCard = ({ product }) => {
             <div className={`product-price-value ${isPriced ? 'price-exact' : 'price-contact'}`}>
               {product.price}
             </div>
-            {product.optionsText && (
+            {product.optionsText && !hasOptions && (
               <span className="product-options-chip">{product.optionsText}</span>
             )}
           </div>
 
-          <a
-            href={waUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn btn-whatsapp product-order-btn"
-            title={`Order ${product.name} on WhatsApp`}
-          >
-            <svg className="wa-icon-sm" viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-              <path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.664-.699c.971.53 1.848.813 2.796.813h.005c3.179 0 5.767-2.587 5.767-5.766.001-3.18-2.585-5.767-5.767-5.767zm0 10.378c-.85 0-1.68-.228-2.408-.659l-.173-.102-1.789.47.477-1.745-.112-.178c-.475-.755-.726-1.636-.725-2.544.001-2.541 2.068-4.608 4.61-4.608 2.542 0 4.609 2.067 4.61 4.608 0 2.542-2.068 4.608-4.61 4.608zm2.527-3.447c-.139-.069-.821-.405-.948-.451-.127-.046-.22-.069-.312.07-.093.139-.359.451-.44.544-.081.093-.162.104-.301.035-.139-.07-.587-.216-1.118-.689-.413-.368-.692-.823-.773-.962-.081-.139-.009-.214.061-.283.063-.062.139-.162.208-.243.069-.081.093-.139.139-.231.046-.093.023-.174-.012-.243-.035-.07-.312-.751-.428-1.029-.112-.269-.227-.233-.312-.237-.081-.005-.174-.006-.266-.006-.093 0-.243.035-.37.174-.127.139-.486.475-.486 1.157 0 .683.497 1.343.567 1.436.07.093.979 1.494 2.371 2.096.331.143.59.229.791.293.333.106.636.091.876.055.267-.04.821-.336.937-.66.116-.324.116-.602.081-.66-.035-.058-.128-.093-.267-.162z" />
-            </svg>
-            <span>Order</span>
-          </a>
+          <div className="product-action-controls">
+            {!cartItem ? (
+              <button
+                type="button"
+                className="btn btn-primary product-order-btn"
+                onClick={() => addToOrder(product, selectedOption)}
+                aria-label={`Add ${product.name} to order`}
+              >
+                <span className="add-plus-icon">+</span>
+                <span>Add to Order</span>
+              </button>
+            ) : (
+              <div className="card-added-controls">
+                <div className="card-qty-stepper" aria-label={`Quantity controls for ${cartItem.displayName}`}>
+                  <button
+                    type="button"
+                    className="qty-step-btn"
+                    onClick={() => decrementQuantity(orderKey)}
+                    disabled={cartItem.quantity <= 1}
+                    aria-label="Decrease quantity"
+                    title="Decrease quantity"
+                  >
+                    −
+                  </button>
+                  <span className="qty-step-value" aria-live="polite">
+                    {cartItem.quantity}
+                  </span>
+                  <button
+                    type="button"
+                    className="qty-step-btn"
+                    onClick={() => incrementQuantity(orderKey)}
+                    aria-label="Increase quantity"
+                    title="Increase quantity"
+                  >
+                    +
+                  </button>
+                </div>
+                <div className="card-added-actions">
+                  <button
+                    type="button"
+                    className="card-view-order-link"
+                    onClick={openOrder}
+                  >
+                    ✓ Added • View
+                  </button>
+                  <button
+                    type="button"
+                    className="card-remove-btn"
+                    onClick={() => removeFromOrder(orderKey)}
+                    aria-label={`Remove ${cartItem.displayName} from order`}
+                    title="Remove from order"
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>
