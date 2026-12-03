@@ -5,29 +5,43 @@ import {
   formatNaira,
   getOrderKey,
   validateCustomerOrderDetails,
+  resolveDeliveryFee,
+  generateOrderReference,
   createMultiProductWhatsAppLink,
 } from '../data/products';
 import { useOrder } from '../context/OrderContext';
+import { useStore } from '../context/StoreContext';
+import { useToast } from '../context/ToastContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import './ContactSection.css';
 
 const ContactSection = () => {
   const { totalItemsCount, openOrder } = useOrder();
+  const {
+    businessStatus,
+    deliveryConfig,
+    isProductAvailable,
+    refreshStoreState,
+  } = useStore();
+  const { showToast } = useToast();
   const isOnline = useOnlineStatus();
 
   const selectableItems = useMemo(() => {
     const list = [];
     PRODUCTS.forEach((prod) => {
+      const available = isProductAvailable(prod.id);
       if (Array.isArray(prod.priceOptions) && prod.priceOptions.length > 0) {
         prod.priceOptions.forEach((opt) => {
           list.push({
             orderKey: getOrderKey(prod.id, opt.id),
             productId: prod.id,
             name: prod.name,
+            optionLabel: opt.label,
             displayName: `${prod.name} (${opt.label})`,
             unitPrice: opt.unitPrice,
             priceDisplay: formatNaira(opt.unitPrice),
             orderType: prod.orderType || null,
+            isAvailable: available,
             quantity: 1,
           });
         });
@@ -36,25 +50,44 @@ const ContactSection = () => {
           orderKey: getOrderKey(prod.id, null),
           productId: prod.id,
           name: prod.name,
+          optionLabel: prod.unitLabel || null,
           displayName: prod.unitLabel ? `${prod.name} (${prod.unitLabel})` : prod.name,
           unitPrice: typeof prod.unitPrice === 'number' ? prod.unitPrice : null,
           priceDisplay: prod.price,
           orderType: prod.orderType || null,
+          isAvailable: available,
           quantity: 1,
         });
       }
     });
     return list;
-  }, []);
+  }, [isProductAvailable]);
 
   const [selectedOrderKey, setSelectedOrderKey] = useState(selectableItems[0].orderKey);
   const [fullName, setFullName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [fulfilmentMethod, setFulfilmentMethod] = useState('delivery');
+  const [selectedZoneId, setSelectedZoneId] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
-  const [deliveryArea, setDeliveryArea] = useState('');
+  const [landmark, setLandmark] = useState('');
   const [instructions, setInstructions] = useState('');
   const [formErrors, setFormErrors] = useState({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const chosenItem =
+    selectableItems.find((item) => item.orderKey === selectedOrderKey) ||
+    selectableItems[0];
+
+  const hasZones =
+    deliveryConfig.mode === 'zones' &&
+    Array.isArray(deliveryConfig.zones) &&
+    deliveryConfig.zones.length > 0;
+
+  const deliveryFeeInfo = resolveDeliveryFee(
+    deliveryConfig,
+    fulfilmentMethod,
+    selectedZoneId
+  );
 
   const clearFieldError = (field) => {
     setFormErrors((prev) => {
@@ -71,15 +104,16 @@ const ContactSection = () => {
       setFormErrors((prev) => {
         const next = { ...prev };
         delete next.deliveryAddress;
-        delete next.deliveryArea;
+        delete next.selectedZoneId;
         return next;
       });
     }
   };
 
-  const handleCustomOrderSubmit = (e) => {
+  const handleCustomOrderSubmit = async (e) => {
     e.preventDefault();
     if (!isOnline) {
+      showToast('Please connect to the internet to send your order on WhatsApp.', 'warning');
       return;
     }
 
@@ -87,27 +121,53 @@ const ContactSection = () => {
       fullName,
       phoneNumber,
       fulfilmentMethod,
+      selectedZoneId,
       deliveryAddress,
-      deliveryArea,
+      landmark,
       instructions,
     };
 
-    const { isValid, errors } = validateCustomerOrderDetails(details);
+    const { isValid, errors } = validateCustomerOrderDetails(details, deliveryConfig);
     if (!isValid) {
       setFormErrors(errors);
+      showToast('Please complete the required customer & delivery fields.', 'error');
+      return;
+    }
+
+    setIsSubmitting(true);
+    const latestState = await refreshStoreState();
+    setIsSubmitting(false);
+
+    const latestClosed = latestState
+      ? !latestState.businessStatus?.isAcceptingOrders
+      : !businessStatus.isAcceptingOrders;
+    if (latestClosed) {
+      showToast('Sweet Cravings is temporarily closed and not accepting new orders.', 'warning');
+      return;
+    }
+
+    const latestUnavailable = latestState
+      ? latestState.unavailableProductIds || []
+      : null;
+    if (!isProductAvailable(chosenItem.productId, latestUnavailable)) {
+      showToast(`${chosenItem.displayName} is currently unavailable.`, 'warning');
       return;
     }
 
     setFormErrors({});
-    const chosenItem =
-      selectableItems.find((item) => item.orderKey === selectedOrderKey) ||
-      selectableItems[0];
+    const waUrl = createMultiProductWhatsAppLink([chosenItem], details, {
+      orderRef: generateOrderReference(),
+      deliveryConfig: latestState?.deliveryConfig || deliveryConfig,
+      deliveryFeeInfo,
+    });
 
-    const waUrl = createMultiProductWhatsAppLink([chosenItem], details);
     if (waUrl) {
+      showToast('Opening WhatsApp with your formatted order...', 'success');
       window.open(waUrl, '_blank', 'noopener,noreferrer');
     }
   };
+
+  const isClosed = !businessStatus.isAcceptingOrders;
 
   return (
     <section id="contact" className="section contact-section">
@@ -116,62 +176,49 @@ const ContactSection = () => {
           <span className="section-tag">Get in Touch</span>
           <h2 className="section-title">Visit Us or Order Now</h2>
           <p className="section-subtitle">
-            We are always thrilled to hear from you! Reach out via WhatsApp, call us directly, or follow our appetizing updates on Instagram.
+            Reach out via WhatsApp, call us directly, or follow our updates on Instagram.
           </p>
         </div>
 
-        {/* Contact Info Cards Grid */}
+        {/* Compact Contact Info Cards Grid */}
         <div className="contact-cards-grid">
-          {/* WhatsApp Card */}
           <div className="contact-card card-whatsapp">
-            <div className="contact-card-icon wa-bubble">
-              <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor">
-                <path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.664-.699c.971.53 1.848.813 2.796.813h.005c3.179 0 5.767-2.587 5.767-5.766.001-3.18-2.585-5.767-5.767-5.767zm0 10.378c-.85 0-1.68-.228-2.408-.659l-.173-.102-1.789.47.477-1.745-.112-.178c-.475-.755-.726-1.636-.725-2.544.001-2.541 2.068-4.608 4.61-4.608 2.542 0 4.609 2.067 4.61 4.608 0 2.542-2.068 4.608-4.61 4.608zm2.527-3.447c-.139-.069-.821-.405-.948-.451-.127-.046-.22-.069-.312.07-.093.139-.359.451-.44.544-.081.093-.162.104-.301.035-.139-.07-.587-.216-1.118-.689-.413-.368-.692-.823-.773-.962-.081-.139-.009-.214.061-.283.063-.062.139-.162.208-.243.069-.081.093-.139.139-.231.046-.093.023-.174-.012-.243-.035-.07-.312-.751-.428-1.029-.112-.269-.227-.233-.312-.237-.081-.005-.174-.006-.266-.006-.093 0-.243.035-.37.174-.127.139-.486.475-.486 1.157 0 .683.497 1.343.567 1.436.07.093.979 1.494 2.371 2.096.331.143.59.229.791.293.333.106.636.091.876.055.267-.04.821-.336.937-.66.116-.324.116-.602.081-.66-.035-.058-.128-.093-.267-.162z" />
-              </svg>
-            </div>
-            <span className="card-kicker">Instant Order Chat</span>
+            <div className="contact-card-icon wa-bubble" aria-hidden="true">💬</div>
             <h3 className="card-title">WhatsApp</h3>
             <p className="card-value">{BRAND_INFO.phoneRaw}</p>
-            <p className="card-desc">Fastest response for fresh orders, custom cakes &amp; delivery.</p>
             <a
-              href={`https://wa.me/${BRAND_INFO.whatsappNumber}?text=${encodeURIComponent('Hello Sweet Cravings! I would like to order.')}`}
+              href={`https://wa.me/${BRAND_INFO.whatsappNumber}?text=${encodeURIComponent('Hello Sweet Cravings, I would like to make an inquiry.')}`}
               target="_blank"
               rel="noopener noreferrer"
               className="btn btn-whatsapp card-action-btn"
             >
-              Order on WhatsApp
+              Chat on WhatsApp
             </a>
           </div>
 
-          {/* Phone Call Card */}
           <div className="contact-card">
-            <div className="contact-card-icon phone-bubble">📞</div>
-            <span className="card-kicker">Call Us Directly</span>
+            <div className="contact-card-icon phone-bubble" aria-hidden="true">📞</div>
             <h3 className="card-title">Phone</h3>
             <p className="card-value">{BRAND_INFO.phone}</p>
-            <p className="card-desc">Call during opening hours for urgent questions or bulk inquiries.</p>
             <a href={`tel:${BRAND_INFO.phone}`} className="btn btn-secondary card-action-btn">
               Call {BRAND_INFO.phone}
             </a>
           </div>
 
-          {/* Location Card */}
           <div className="contact-card">
-            <div className="contact-card-icon loc-bubble">📍</div>
-            <span className="card-kicker">Kitchen &amp; Pickup</span>
+            <div className="contact-card-icon loc-bubble" aria-hidden="true">📍</div>
             <h3 className="card-title">Location</h3>
             <p className="card-value">{BRAND_INFO.location}</p>
-            <p className="card-desc">Kano State, Nigeria. Convenient pickup point for all orders.</p>
-            <div className="location-pill">Open: 9:00 AM – 9:00 PM</div>
+            <p className="card-desc">
+              {BRAND_INFO.city}
+              {businessStatus.openingHours ? ` • ${businessStatus.openingHours}` : ''}
+            </p>
           </div>
 
-          {/* Instagram Card */}
           <div className="contact-card">
-            <div className="contact-card-icon ig-bubble">📸</div>
-            <span className="card-kicker">Follow Our Delights</span>
+            <div className="contact-card-icon ig-bubble" aria-hidden="true">📸</div>
             <h3 className="card-title">Instagram</h3>
             <p className="card-value ig-handle">{BRAND_INFO.instagram}</p>
-            <p className="card-desc">See our daily baking reels, behind-the-scenes &amp; cake drops.</p>
             <a
               href={BRAND_INFO.instagramUrl}
               target="_blank"
@@ -183,7 +230,7 @@ const ContactSection = () => {
           </div>
         </div>
 
-        {/* Quick WhatsApp Message Builder */}
+        {/* Quick WhatsApp Order Assistant */}
         <div className="quick-order-form-container">
           <div className="form-info-side">
             <div className="form-brand-badge-row">
@@ -191,36 +238,21 @@ const ContactSection = () => {
                 src={BRAND_INFO.logo}
                 alt={BRAND_INFO.name}
                 className="form-brand-logo"
-                width="38"
-                height="38"
+                width="34"
+                height="34"
               />
-              <span className="section-tag">Direct WhatsApp Assistant</span>
+              <span className="section-tag">Quick Single-Item Order</span>
             </div>
-            <h3 className="form-heading">Build Your Order Message in Seconds</h3>
+            <h3 className="form-heading">Order One Item or Request a Quote</h3>
             <p className="form-text">
-              Ordering one quick item or requesting a custom quote? Fill in your details and delivery or pickup choice below. Want multiple products in one order? Add items from the menu above and review them in <strong>My Order</strong>!
+              Need to quickly order one treat or request a custom cake quote? Fill your details below. For multiple items in one order, add treats from the menu above and use <strong>My Order</strong>.
             </p>
-
-            <div className="form-perks">
-              <div className="perk-row">
-                <span className="perk-check">✓</span>
-                <span>Pre-filled WhatsApp message with customer &amp; fulfilment details</span>
-              </div>
-              <div className="perk-row">
-                <span className="perk-check">✓</span>
-                <span>Choose convenient Kano delivery or Zoo Road pickup</span>
-              </div>
-              <div className="perk-row">
-                <span className="perk-check">✓</span>
-                <span>Zero complicated checkouts or hidden fees</span>
-              </div>
-            </div>
 
             {totalItemsCount > 0 && (
               <div className="contact-multi-order-callout">
                 <p>
-                  You already have <strong>{totalItemsCount}</strong>{' '}
-                  {totalItemsCount === 1 ? 'item' : 'items'} in your multi-product order.
+                  You have <strong>{totalItemsCount}</strong>{' '}
+                  {totalItemsCount === 1 ? 'item' : 'items'} in your cart.
                 </p>
                 <button
                   type="button"
@@ -234,10 +266,18 @@ const ContactSection = () => {
           </div>
 
           <div className="form-card-side">
+            {isClosed && (
+              <div className="contact-closed-alert" role="alert">
+                <strong>Temporarily Closed:</strong>{' '}
+                {businessStatus.closureNotice ||
+                  'Sweet Cravings is not accepting new orders right now.'}
+              </div>
+            )}
+
             <form onSubmit={handleCustomOrderSubmit} className="order-builder-form" noValidate>
               <div className="form-group">
                 <label htmlFor="productSelect" className="form-label">
-                  Choose Your Item
+                  Choose Item
                 </label>
                 <select
                   id="productSelect"
@@ -246,11 +286,17 @@ const ContactSection = () => {
                   onChange={(e) => setSelectedOrderKey(e.target.value)}
                 >
                   {selectableItems.map((item) => (
-                    <option key={item.orderKey} value={item.orderKey}>
+                    <option key={item.orderKey} value={item.orderKey} disabled={!item.isAvailable}>
                       {item.displayName} — {item.priceDisplay}
+                      {!item.isAvailable ? ' (Currently unavailable)' : ''}
                     </option>
                   ))}
                 </select>
+                {!chosenItem.isAvailable && (
+                  <span className="form-error-msg" role="alert">
+                    This item is currently unavailable. Please select another available item.
+                  </span>
+                )}
               </div>
 
               <div className="form-two-col">
@@ -297,9 +343,9 @@ const ContactSection = () => {
 
               <div className="form-group">
                 <span className="form-label">
-                  Fulfilment Method <span className="required-star">*</span>
+                  Order Type <span className="required-star">*</span>
                 </span>
-                <div className="contact-fulfilment-toggle" role="radiogroup" aria-label="Quick order fulfilment method">
+                <div className="contact-fulfilment-toggle" role="radiogroup" aria-label="Quick order type">
                   <button
                     type="button"
                     role="radio"
@@ -322,50 +368,79 @@ const ContactSection = () => {
               </div>
 
               {fulfilmentMethod === 'delivery' ? (
-                <div className="form-two-col">
-                  <div className={`form-group ${formErrors.deliveryAddress ? 'has-error' : ''}`}>
-                    <label htmlFor="contactDeliveryAddress" className="form-label">
-                      Delivery Address <span className="required-star">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      id="contactDeliveryAddress"
-                      className="form-input"
-                      placeholder="House / street address"
-                      value={deliveryAddress}
-                      onChange={(e) => {
-                        setDeliveryAddress(e.target.value);
-                        clearFieldError('deliveryAddress');
-                      }}
-                    />
-                    {formErrors.deliveryAddress && (
-                      <span className="form-error-msg" role="alert">{formErrors.deliveryAddress}</span>
-                    )}
+                <>
+                  {hasZones && (
+                    <div className={`form-group ${formErrors.selectedZoneId ? 'has-error' : ''}`}>
+                      <label htmlFor="contactZoneSelect" className="form-label">
+                        Delivery Area / Zone <span className="required-star">*</span>
+                      </label>
+                      <select
+                        id="contactZoneSelect"
+                        className="form-select"
+                        value={selectedZoneId}
+                        onChange={(e) => {
+                          setSelectedZoneId(e.target.value);
+                          clearFieldError('selectedZoneId');
+                        }}
+                      >
+                        <option value="">Select delivery area...</option>
+                        {deliveryConfig.zones.map((z) => (
+                          <option key={z.id} value={z.id}>
+                            {z.area} — {formatNaira(z.fee)}
+                          </option>
+                        ))}
+                        <option value="other">Other Area (Confirm delivery fee on WhatsApp)</option>
+                      </select>
+                      {formErrors.selectedZoneId && (
+                        <span className="form-error-msg" role="alert">{formErrors.selectedZoneId}</span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="form-two-col">
+                    <div className={`form-group ${formErrors.deliveryAddress ? 'has-error' : ''}`}>
+                      <label htmlFor="contactDeliveryAddress" className="form-label">
+                        Delivery Address <span className="required-star">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        id="contactDeliveryAddress"
+                        className="form-input"
+                        placeholder="Street, house number & area"
+                        value={deliveryAddress}
+                        onChange={(e) => {
+                          setDeliveryAddress(e.target.value);
+                          clearFieldError('deliveryAddress');
+                        }}
+                      />
+                      {formErrors.deliveryAddress && (
+                        <span className="form-error-msg" role="alert">{formErrors.deliveryAddress}</span>
+                      )}
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="contactLandmark" className="form-label">
+                        Nearby Landmark (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        id="contactLandmark"
+                        className="form-input"
+                        placeholder="e.g. Near First Bank"
+                        value={landmark}
+                        onChange={(e) => setLandmark(e.target.value)}
+                      />
+                    </div>
                   </div>
 
-                  <div className={`form-group ${formErrors.deliveryArea ? 'has-error' : ''}`}>
-                    <label htmlFor="contactDeliveryArea" className="form-label">
-                      Area / Location <span className="required-star">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      id="contactDeliveryArea"
-                      className="form-input"
-                      placeholder="e.g. Zoo Road, Tarauni"
-                      value={deliveryArea}
-                      onChange={(e) => {
-                        setDeliveryArea(e.target.value);
-                        clearFieldError('deliveryArea');
-                      }}
-                    />
-                    {formErrors.deliveryArea && (
-                      <span className="form-error-msg" role="alert">{formErrors.deliveryArea}</span>
-                    )}
+                  <div className="contact-fee-note">
+                    <strong>Delivery Fee:</strong> {deliveryFeeInfo.label}
                   </div>
-                </div>
+                </>
               ) : (
                 <div className="contact-pickup-notice">
-                  <strong>Pickup at {BRAND_INFO.location}, Kano</strong> — {BRAND_INFO.openingHours}
+                  <strong>Pickup at {BRAND_INFO.location}, {BRAND_INFO.city}</strong>
+                  {businessStatus.openingHours ? ` (${businessStatus.openingHours})` : ''}
                 </div>
               )}
 
@@ -373,13 +448,13 @@ const ContactSection = () => {
                 <label htmlFor="deliveryNote" className="form-label">
                   {fulfilmentMethod === 'pickup'
                     ? 'Pickup Note / Preferred Time (Optional)'
-                    : 'Delivery Instructions / Special Note (Optional)'}
+                    : 'Delivery Instructions (Optional)'}
                 </label>
                 <textarea
                   id="deliveryNote"
                   className="form-textarea"
                   rows={2}
-                  placeholder="e.g. Extra spicy beef shawarma, pickup at 2pm, or call on arrival..."
+                  placeholder="e.g. Call on arrival, extra pepper on shawarma..."
                   value={instructions}
                   onChange={(e) => setInstructions(e.target.value)}
                 ></textarea>
@@ -388,16 +463,18 @@ const ContactSection = () => {
               <button
                 type="submit"
                 className="btn btn-whatsapp btn-full-submit"
-                disabled={!isOnline}
-                aria-disabled={!isOnline}
+                disabled={!isOnline || isClosed || !chosenItem.isAvailable || isSubmitting}
               >
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
-                  <path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.664-.699c.971.53 1.848.813 2.796.813h.005c3.179 0 5.767-2.587 5.767-5.766.001-3.18-2.585-5.767-5.767-5.767zm0 10.378c-.85 0-1.68-.228-2.408-.659l-.173-.102-1.789.47.477-1.745-.112-.178c-.475-.755-.726-1.636-.725-2.544.001-2.541 2.068-4.608 4.61-4.608 2.542 0 4.609 2.067 4.61 4.608 0 2.542-2.068 4.608-4.61 4.608zm2.527-3.447c-.139-.069-.821-.405-.948-.451-.127-.046-.22-.069-.312.07-.093.139-.359.451-.44.544-.081.093-.162.104-.301.035-.139-.07-.587-.216-1.118-.689-.413-.368-.692-.823-.773-.962-.081-.139-.009-.214.061-.283.063-.062.139-.162.208-.243.069-.081.093-.139.139-.231.046-.093.023-.174-.012-.243-.035-.07-.312-.751-.428-1.029-.112-.269-.227-.233-.312-.237-.081-.005-.174-.006-.266-.006-.093 0-.243.035-.37.174-.127.139-.486.475-.486 1.157 0 .683.497 1.343.567 1.436.07.093.979 1.494 2.371 2.096.331.143.59.229.791.293.333.106.636.091.876.055.267-.04.821-.336.937-.66.116-.324.116-.602.081-.66-.035-.058-.128-.093-.267-.162z" />
-                </svg>
                 <span>
-                  {isOnline
-                    ? `Send Order to WhatsApp (${BRAND_INFO.phoneRaw})`
-                    : 'Connect to Internet to Send on WhatsApp'}
+                  {isClosed
+                    ? 'Temporarily Closed'
+                    : !chosenItem.isAvailable
+                      ? 'Selected Item Unavailable'
+                      : !isOnline
+                        ? 'Connect to Internet to Order'
+                        : isSubmitting
+                          ? 'Checking availability...'
+                          : `Send Order to WhatsApp (${BRAND_INFO.phoneRaw})`}
                 </span>
               </button>
             </form>

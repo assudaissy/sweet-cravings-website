@@ -1,71 +1,76 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import './App.css';
+import { ToastProvider } from './context/ToastContext';
+import { StoreProvider, useStore } from './context/StoreContext';
 import { OrderProvider } from './context/OrderContext';
+import ToastContainer from './components/ToastContainer';
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
-import CategoriesSection from './components/CategoriesSection';
-import FeaturedProducts from './components/FeaturedProducts';
+import PromotionsSection from './components/PromotionsSection';
 import ProductCatalogue from './components/ProductCatalogue';
-import AboutSection from './components/AboutSection';
 import ReviewsSection from './components/ReviewsSection';
+import AboutSection from './components/AboutSection';
 import ContactSection from './components/ContactSection';
 import Footer from './components/Footer';
 import FloatingWhatsApp from './components/FloatingWhatsApp';
 import OrderDrawer from './components/OrderDrawer';
 import PwaInstallPrompt from './components/PwaInstallPrompt';
+import OwnerPortalModal from './components/OwnerPortalModal';
 
-function App() {
+const AppShell = () => {
   const [activeCategory, setActiveCategory] = useState('all');
+  const { openOwnerModal } = useStore();
+
+  useEffect(() => {
+    const checkHash = () => {
+      if (window.location.hash === '#owner') {
+        openOwnerModal();
+      }
+    };
+    checkHash();
+    window.addEventListener('hashchange', checkHash);
+    return () => window.removeEventListener('hashchange', checkHash);
+  }, [openOwnerModal]);
 
   const handleSelectCategory = (categoryId) => {
     setActiveCategory(categoryId);
   };
 
   return (
-    <OrderProvider>
-      <div className="sweet-cravings-app">
-        {/* 1. Navigation bar with logo and links */}
-        <Navbar />
+    <div className="sweet-cravings-app">
+      <ToastContainer />
+      <Navbar />
 
-        <main id="main-content">
-          {/* 2. Hero section with headline, food imagery, and WhatsApp CTA */}
-          <Hero />
+      <main id="main-content">
+        <Hero />
+        <PromotionsSection />
+        <ProductCatalogue
+          activeCategory={activeCategory}
+          onSelectCategory={handleSelectCategory}
+        />
+        <ReviewsSection />
+        <AboutSection />
+        <ContactSection />
+      </main>
 
-          {/* 3. Product categories with attractive images */}
-          <CategoriesSection onSelectCategory={handleSelectCategory} />
+      <Footer onSelectCategory={handleSelectCategory} />
+      <FloatingWhatsApp />
+      <PwaInstallPrompt />
+      <OrderDrawer />
+      <OwnerPortalModal />
+    </div>
+  );
+};
 
-          {/* 4. Featured products */}
-          <FeaturedProducts />
-
-          {/* Product Catalogue with full menu and category/search filters */}
-          <ProductCatalogue
-            activeCategory={activeCategory}
-            onSelectCategory={handleSelectCategory}
-          />
-
-          {/* 5. About Sweet Cravings section */}
-          <AboutSection />
-
-          {/* 6. Customer Reviews & Testimonials */}
-          <ReviewsSection />
-
-          {/* 7. Contact section with phone, Instagram, and location */}
-          <ContactSection />
-        </main>
-
-        {/* 8. Footer */}
-        <Footer onSelectCategory={handleSelectCategory} />
-
-        {/* Persistent Floating WhatsApp / Order Bar */}
-        <FloatingWhatsApp />
-
-        {/* Unobtrusive PWA Install Prompt & Offline Notice */}
-        <PwaInstallPrompt />
-
-        {/* Slide-over Multi-Product Order Summary Drawer */}
-        <OrderDrawer />
-      </div>
-    </OrderProvider>
+function App() {
+  return (
+    <ToastProvider>
+      <StoreProvider>
+        <OrderProvider>
+          <AppShell />
+        </OrderProvider>
+      </StoreProvider>
+    </ToastProvider>
   );
 }
 

@@ -3,9 +3,13 @@ import {
   BRAND_INFO,
   formatNaira,
   validateCustomerOrderDetails,
+  resolveDeliveryFee,
+  generateOrderReference,
   createMultiProductWhatsAppLink,
 } from '../data/products';
 import { useOrder } from '../context/OrderContext';
+import { useStore } from '../context/StoreContext';
+import { useToast } from '../context/ToastContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import './OrderDrawer.css';
 
@@ -18,22 +22,37 @@ const OrderDrawer = () => {
     decrementQuantity,
     removeFromOrder,
     clearOrder,
+    removeUnavailableItems,
+    isCartItemUnavailable,
     totalItemsCount,
     pricedTotal,
     hasCustomPriceItems,
     customItemsCount,
+    unavailableCartItems,
+    hasUnavailableInCart,
   } = useOrder();
 
+  const {
+    businessStatus,
+    deliveryConfig,
+    refreshStoreState,
+  } = useStore();
+  const { showToast } = useToast();
   const isOnline = useOnlineStatus();
   const drawerBodyRef = useRef(null);
+
+  const [step, setStep] = useState('cart'); // 'cart' | 'review'
+  const [orderRef, setOrderRef] = useState('');
 
   const [fullName, setFullName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [fulfilmentMethod, setFulfilmentMethod] = useState('delivery');
+  const [selectedZoneId, setSelectedZoneId] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
-  const [deliveryArea, setDeliveryArea] = useState('');
+  const [landmark, setLandmark] = useState('');
   const [instructions, setInstructions] = useState('');
   const [formErrors, setFormErrors] = useState({});
+  const [isCheckingStore, setIsCheckingStore] = useState(false);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -57,6 +76,32 @@ const OrderDrawer = () => {
   }, [isOrderOpen]);
 
   const isEmpty = orderItems.length === 0;
+  const isClosed = !businessStatus.isAcceptingOrders;
+
+  useEffect(() => {
+    if ((isEmpty || hasUnavailableInCart || isClosed) && step === 'review') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setStep('cart');
+    }
+  }, [isEmpty, hasUnavailableInCart, isClosed, step]);
+
+  const hasZones =
+    deliveryConfig.mode === 'zones' &&
+    Array.isArray(deliveryConfig.zones) &&
+    deliveryConfig.zones.length > 0;
+
+  const deliveryFeeInfo = resolveDeliveryFee(
+    deliveryConfig,
+    fulfilmentMethod,
+    selectedZoneId
+  );
+
+  const allItemsFixedPrice = !hasCustomPriceItems;
+  const canComputeExactPayable =
+    !isEmpty && allItemsFixedPrice && deliveryFeeInfo.confirmed;
+  const exactTotalPayable = canComputeExactPayable
+    ? pricedTotal + (deliveryFeeInfo.amount || 0)
+    : null;
 
   const clearFieldError = (field) => {
     setFormErrors((prev) => {
@@ -73,7 +118,7 @@ const OrderDrawer = () => {
       setFormErrors((prev) => {
         const next = { ...prev };
         delete next.deliveryAddress;
-        delete next.deliveryArea;
+        delete next.selectedZoneId;
         return next;
       });
     }
@@ -87,9 +132,20 @@ const OrderDrawer = () => {
     }
   };
 
-  const handlePlaceOrder = (e) => {
+  const handleProceedToReview = async (e) => {
     e.preventDefault();
-    if (isEmpty || !isOnline) {
+    if (isEmpty) {
+      showToast('Your order is empty. Please add items first.', 'warning');
+      return;
+    }
+
+    if (isClosed) {
+      showToast('Sweet Cravings is temporarily closed and not accepting new orders.', 'warning');
+      return;
+    }
+
+    if (hasUnavailableInCart) {
+      showToast('Please remove unavailable items before reviewing your order.', 'warning');
       return;
     }
 
@@ -97,14 +153,16 @@ const OrderDrawer = () => {
       fullName,
       phoneNumber,
       fulfilmentMethod,
+      selectedZoneId,
       deliveryAddress,
-      deliveryArea,
+      landmark,
       instructions,
     };
 
-    const { isValid, errors } = validateCustomerOrderDetails(details);
+    const { isValid, errors } = validateCustomerOrderDetails(details, deliveryConfig);
     if (!isValid) {
       setFormErrors(errors);
+      showToast('Please complete the required customer & delivery fields.', 'error');
       if (drawerBodyRef.current) {
         const firstErrorEl = drawerBodyRef.current.querySelector('.has-error');
         if (firstErrorEl) {
@@ -114,34 +172,88 @@ const OrderDrawer = () => {
       return;
     }
 
+    // Recheck live availability & business status before proceeding to final review
+    setIsCheckingStore(true);
+    const latestState = await refreshStoreState();
+    setIsCheckingStore(false);
+
+    if (latestState) {
+      if (!latestState.businessStatus?.isAcceptingOrders) {
+        showToast('Sweet Cravings is now temporarily closed.', 'warning');
+        return;
+      }
+
+      const latestUnavailable = latestState.unavailableProductIds || [];
+      const newlyUnavailable = orderItems.filter((item) =>
+        isCartItemUnavailable(item, latestUnavailable)
+      );
+      if (newlyUnavailable.length > 0) {
+        showToast(
+          `${newlyUnavailable[0].displayName} just became unavailable. Please remove it from your cart.`,
+          'warning',
+          4000
+        );
+        return;
+      }
+    }
+
     setFormErrors({});
-    const whatsappUrl = createMultiProductWhatsAppLink(orderItems, details);
+    setOrderRef(generateOrderReference());
+    setStep('review');
+    if (drawerBodyRef.current) {
+      drawerBodyRef.current.scrollTop = 0;
+    }
+    showToast('Order validated. Please review and confirm below.', 'success', 2000);
+  };
+
+  const handleSendWhatsApp = () => {
+    if (isEmpty || isClosed || hasUnavailableInCart || !isOnline) {
+      return;
+    }
+
+    const details = {
+      fullName,
+      phoneNumber,
+      fulfilmentMethod,
+      selectedZoneId,
+      deliveryAddress,
+      landmark,
+      instructions,
+    };
+
+    const whatsappUrl = createMultiProductWhatsAppLink(orderItems, details, {
+      orderRef,
+      deliveryConfig,
+      deliveryFeeInfo,
+    });
+
     if (whatsappUrl) {
+      showToast('Opening WhatsApp with your final order...', 'success');
       window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
     }
   };
 
   return (
     <>
-      {/* Backdrop */}
       <div
         className={`order-drawer-backdrop ${isOrderOpen ? 'open' : ''}`}
         onClick={closeOrder}
         aria-hidden={!isOrderOpen}
       />
 
-      {/* Drawer Panel */}
       <aside
         className={`order-drawer ${isOrderOpen ? 'open' : ''}`}
         role="dialog"
         aria-modal="true"
-        aria-label="Your Sweet Cravings Order Summary"
+        aria-label="Your Sweet Cravings Order"
         aria-hidden={!isOrderOpen}
       >
         {/* Header */}
         <div className="order-drawer-header">
           <div className="order-drawer-title-group">
-            <h2 className="order-drawer-title">Your Order</h2>
+            <h2 className="order-drawer-title">
+              {step === 'review' ? 'Review Order' : 'Your Order'}
+            </h2>
             <span className="order-drawer-count-pill">
               {totalItemsCount} {totalItemsCount === 1 ? 'item' : 'items'}
             </span>
@@ -156,10 +268,19 @@ const OrderDrawer = () => {
           </button>
         </div>
 
-        {/* Offline Notice */}
+        {/* Status Alerts */}
         {!isOnline && (
           <div className="order-offline-banner" role="status">
-            <strong>You are currently offline.</strong> You can still browse cached menu items and prepare your order, and send it on WhatsApp once your internet connection returns.
+            <strong>You are currently offline.</strong> Review your items here, then reconnect to send your order on WhatsApp.
+          </div>
+        )}
+
+        {isClosed && (
+          <div className="order-closed-banner" role="alert">
+            <strong>Temporarily Closed:</strong>{' '}
+            {businessStatus.closureNotice ||
+              'Sweet Cravings is not accepting new orders right now.'}
+            {businessStatus.reopeningNotice ? ` (${businessStatus.reopeningNotice})` : ''}
           </div>
         )}
 
@@ -167,10 +288,10 @@ const OrderDrawer = () => {
         <div className="order-drawer-body" ref={drawerBodyRef}>
           {isEmpty ? (
             <div className="order-empty-state">
-              <div className="order-empty-icon">🛍️</div>
+              <div className="order-empty-icon" aria-hidden="true">🛍️</div>
               <h3>Your order is empty</h3>
               <p>
-                Add shawarma, doughnut packs, cakes, parfaits, or small chops from our menu to build your WhatsApp order.
+                Add shawarma, doughnut packs, cupcakes, cakes, parfaits, or small chops from our menu to place a WhatsApp order.
               </p>
               <button
                 type="button"
@@ -180,10 +301,163 @@ const OrderDrawer = () => {
                 Browse Menu
               </button>
             </div>
+          ) : step === 'review' ? (
+            /* PART 8: FINAL ORDER REVIEW BEFORE WHATSAPP */
+            <div className="order-review-panel">
+              <div className="review-ref-bar">
+                <span>Order Reference</span>
+                <strong>{orderRef}</strong>
+              </div>
+
+              <div className="review-block">
+                <h3 className="review-block-title">Ordered Items</h3>
+                <ul className="review-items-list">
+                  {orderItems.map((item) => {
+                    const hasUnitPrice = typeof item.unitPrice === 'number';
+                    return (
+                      <li key={item.orderKey} className="review-item-line">
+                        <div className="review-item-left">
+                          <strong>
+                            {item.quantity}× {item.displayName}
+                          </strong>
+                          {item.isCombo && item.comboSummary && (
+                            <span className="review-item-sub">Includes: {item.comboSummary}</span>
+                          )}
+                          <span className="review-item-sub">
+                            {hasUnitPrice
+                              ? `Unit price: ${formatNaira(item.unitPrice)}`
+                              : 'Custom price — Quotation required'}
+                          </span>
+                        </div>
+                        <div className="review-item-right">
+                          {hasUnitPrice ? (
+                            <strong>{formatNaira(item.unitPrice * item.quantity)}</strong>
+                          ) : (
+                            <span className="subtotal-tbc">Quotation</span>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+
+              <div className="review-block">
+                <h3 className="review-block-title">Customer &amp; Fulfilment</h3>
+                <div className="review-kv-list">
+                  <div className="review-kv">
+                    <span>Order Type</span>
+                    <strong>{fulfilmentMethod === 'pickup' ? 'PICKUP' : 'DELIVERY'}</strong>
+                  </div>
+                  <div className="review-kv">
+                    <span>Name</span>
+                    <strong>{fullName.trim()}</strong>
+                  </div>
+                  <div className="review-kv">
+                    <span>Phone</span>
+                    <strong>{phoneNumber.trim()}</strong>
+                  </div>
+                  {fulfilmentMethod === 'delivery' ? (
+                    <>
+                      {deliveryFeeInfo.zoneArea && (
+                        <div className="review-kv">
+                          <span>Area / Zone</span>
+                          <strong>{deliveryFeeInfo.zoneArea}</strong>
+                        </div>
+                      )}
+                      <div className="review-kv">
+                        <span>Delivery Address</span>
+                        <strong>{deliveryAddress.trim()}</strong>
+                      </div>
+                      {landmark.trim() && (
+                        <div className="review-kv">
+                          <span>Landmark</span>
+                          <strong>{landmark.trim()}</strong>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="review-kv">
+                      <span>Pickup Location</span>
+                      <strong>
+                        {BRAND_INFO.location}, {BRAND_INFO.city}
+                      </strong>
+                    </div>
+                  )}
+                  {instructions.trim() && (
+                    <div className="review-kv">
+                      <span>Instructions</span>
+                      <strong>{instructions.trim()}</strong>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="review-block review-totals-block">
+                <h3 className="review-block-title">Totals</h3>
+                <div className="review-kv-list">
+                  <div className="review-kv">
+                    <span>Items Subtotal</span>
+                    <strong>{pricedTotal > 0 ? formatNaira(pricedTotal) : 'Quotation required'}</strong>
+                  </div>
+                  <div className="review-kv">
+                    <span>Delivery Fee</span>
+                    <strong>{deliveryFeeInfo.label}</strong>
+                  </div>
+                  <div className="review-kv review-payable-row">
+                    <span>Total Payable</span>
+                    {exactTotalPayable !== null ? (
+                      <strong className="review-payable-amount">
+                        {formatNaira(exactTotalPayable)}
+                      </strong>
+                    ) : (
+                      <strong className="review-tbc-amount">
+                        To be confirmed
+                      </strong>
+                    )}
+                  </div>
+                </div>
+                {exactTotalPayable === null && (
+                  <p className="review-unconfirmed-note">
+                    {!deliveryFeeInfo.confirmed && fulfilmentMethod === 'delivery'
+                      ? 'Delivery fee is not yet confirmed and is excluded from the items subtotal above. '
+                      : ''}
+                    {hasCustomPriceItems
+                      ? `Includes ${customItemsCount} custom-priced item${customItemsCount > 1 ? 's' : ''} requiring quotation.`
+                      : ''}
+                  </p>
+                )}
+              </div>
+            </div>
           ) : (
-            <form id="multi-order-form" onSubmit={handlePlaceOrder} noValidate>
+            /* STEP 1: CART + CHECKOUT DETAILS */
+            <form id="multi-order-form" onSubmit={handleProceedToReview} noValidate>
+              {hasUnavailableInCart && (
+                <div className="cart-unavailable-alert" role="alert">
+                  <p>
+                    <strong>Unavailable items in your order:</strong>{' '}
+                    {unavailableCartItems.map((i) => i.displayName).join(', ')} can no longer be ordered.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn cart-remove-unavail-btn"
+                    onClick={() =>
+                      removeUnavailableItems(
+                        unavailableCartItems.flatMap((i) =>
+                          i.isCombo && Array.isArray(i.includedProductIds)
+                            ? i.includedProductIds
+                            : [i.productId]
+                        )
+                      )
+                    }
+                  >
+                    Remove Unavailable Items
+                  </button>
+                </div>
+              )}
+
               <div className="order-items-top-bar">
-                <span className="order-items-hint">Review items &amp; adjust quantities</span>
+                <span className="order-items-hint">Items &amp; quantities</span>
                 <button
                   type="button"
                   className="order-clear-btn"
@@ -197,9 +471,13 @@ const OrderDrawer = () => {
                 {orderItems.map((item) => {
                   const hasUnitPrice = typeof item.unitPrice === 'number';
                   const subtotal = hasUnitPrice ? item.unitPrice * item.quantity : null;
+                  const unavailable = isCartItemUnavailable(item);
 
                   return (
-                    <li key={item.orderKey} className="order-item-row">
+                    <li
+                      key={item.orderKey}
+                      className={`order-item-row ${unavailable ? 'is-unavailable-row' : ''}`}
+                    >
                       <img
                         src={item.image}
                         alt={item.displayName}
@@ -208,23 +486,33 @@ const OrderDrawer = () => {
 
                       <div className="order-item-details">
                         <div className="order-item-top">
-                          <h4 className="order-item-name">{item.displayName}</h4>
+                          <h4 className="order-item-name">
+                            {item.displayName}
+                            {item.isCombo && <span className="combo-tag">Combo</span>}
+                          </h4>
                           <button
                             type="button"
                             className="order-item-remove"
                             onClick={() => removeFromOrder(item.orderKey)}
                             aria-label={`Remove ${item.displayName}`}
-                            title="Remove item"
                           >
                             Remove
                           </button>
                         </div>
 
-                        <p className="order-item-unit-price">
-                          {hasUnitPrice
-                            ? `${formatNaira(item.unitPrice)} each`
-                            : 'Custom price — Quotation required'}
-                        </p>
+                        {item.isCombo && item.comboSummary && (
+                          <p className="order-item-combo-sub">Includes: {item.comboSummary}</p>
+                        )}
+
+                        {unavailable ? (
+                          <p className="order-item-unavail-msg">Currently unavailable — remove to checkout</p>
+                        ) : (
+                          <p className="order-item-unit-price">
+                            {hasUnitPrice
+                              ? `${formatNaira(item.unitPrice)} each`
+                              : 'Custom price — Quotation required'}
+                          </p>
+                        )}
 
                         <div className="order-item-bottom">
                           <div className="drawer-qty-stepper">
@@ -232,7 +520,7 @@ const OrderDrawer = () => {
                               type="button"
                               className="drawer-qty-btn"
                               onClick={() => decrementQuantity(item.orderKey)}
-                              disabled={item.quantity <= 1}
+                              disabled={item.quantity <= 1 || unavailable}
                               aria-label={`Decrease quantity of ${item.displayName}`}
                             >
                               −
@@ -242,6 +530,7 @@ const OrderDrawer = () => {
                               type="button"
                               className="drawer-qty-btn"
                               onClick={() => incrementQuantity(item.orderKey)}
+                              disabled={unavailable}
                               aria-label={`Increase quantity of ${item.displayName}`}
                             >
                               +
@@ -291,13 +580,13 @@ const OrderDrawer = () => {
 
                 <div className={`order-field-group ${formErrors.phoneNumber ? 'has-error' : ''}`}>
                   <label htmlFor="drawerPhoneNumber" className="order-field-label">
-                    Phone Number <span className="required-mark">*</span>
+                    Nigerian Phone Number <span className="required-mark">*</span>
                   </label>
                   <input
                     id="drawerPhoneNumber"
                     type="tel"
                     className="order-field-input"
-                    placeholder="e.g. 08012345678"
+                    placeholder="e.g. 08012345678 or +2348012345678"
                     value={phoneNumber}
                     onChange={(e) => {
                       setPhoneNumber(e.target.value);
@@ -315,9 +604,9 @@ const OrderDrawer = () => {
                 {/* Fulfilment Toggle */}
                 <div className="order-field-group">
                   <span className="order-field-label">
-                    How would you like to receive your order? <span className="required-mark">*</span>
+                    Order Type <span className="required-mark">*</span>
                   </span>
-                  <div className="fulfilment-toggle" role="radiogroup" aria-label="Fulfilment method">
+                  <div className="fulfilment-toggle" role="radiogroup" aria-label="Order type">
                     <button
                       type="button"
                       role="radio"
@@ -343,15 +632,46 @@ const OrderDrawer = () => {
 
                 {fulfilmentMethod === 'delivery' ? (
                   <>
+                    {hasZones && (
+                      <div className={`order-field-group ${formErrors.selectedZoneId ? 'has-error' : ''}`}>
+                        <label htmlFor="drawerDeliveryZone" className="order-field-label">
+                          Delivery Area / Zone <span className="required-mark">*</span>
+                        </label>
+                        <select
+                          id="drawerDeliveryZone"
+                          className="order-field-input"
+                          value={selectedZoneId}
+                          onChange={(e) => {
+                            setSelectedZoneId(e.target.value);
+                            clearFieldError('selectedZoneId');
+                          }}
+                          aria-invalid={Boolean(formErrors.selectedZoneId)}
+                        >
+                          <option value="">Select delivery area...</option>
+                          {deliveryConfig.zones.map((z) => (
+                            <option key={z.id} value={z.id}>
+                              {z.area} — {formatNaira(z.fee)}
+                            </option>
+                          ))}
+                          <option value="other">Other Area (Confirm fee on WhatsApp)</option>
+                        </select>
+                        {formErrors.selectedZoneId && (
+                          <span className="order-field-error" role="alert">
+                            {formErrors.selectedZoneId}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
                     <div className={`order-field-group ${formErrors.deliveryAddress ? 'has-error' : ''}`}>
                       <label htmlFor="drawerDeliveryAddress" className="order-field-label">
-                        Delivery Address <span className="required-mark">*</span>
+                        Delivery Address (Street, House No. &amp; Area) <span className="required-mark">*</span>
                       </label>
                       <input
                         id="drawerDeliveryAddress"
                         type="text"
                         className="order-field-input"
-                        placeholder="e.g. House 14, beside First Bank"
+                        placeholder="e.g. No. 14 Zoo Road, Gandun Albasa"
                         value={deliveryAddress}
                         onChange={(e) => {
                           setDeliveryAddress(e.target.value);
@@ -366,27 +686,18 @@ const OrderDrawer = () => {
                       )}
                     </div>
 
-                    <div className={`order-field-group ${formErrors.deliveryArea ? 'has-error' : ''}`}>
-                      <label htmlFor="drawerDeliveryArea" className="order-field-label">
-                        Area / Location <span className="required-mark">*</span>
+                    <div className="order-field-group">
+                      <label htmlFor="drawerLandmark" className="order-field-label">
+                        Nearby Landmark (Optional)
                       </label>
                       <input
-                        id="drawerDeliveryArea"
+                        id="drawerLandmark"
                         type="text"
                         className="order-field-input"
-                        placeholder="e.g. Zoo Road, Gandun Albasa, Tarauni..."
-                        value={deliveryArea}
-                        onChange={(e) => {
-                          setDeliveryArea(e.target.value);
-                          clearFieldError('deliveryArea');
-                        }}
-                        aria-invalid={Boolean(formErrors.deliveryArea)}
+                        placeholder="e.g. Opposite First Bank or near Sahad Store"
+                        value={landmark}
+                        onChange={(e) => setLandmark(e.target.value)}
                       />
-                      {formErrors.deliveryArea && (
-                        <span className="order-field-error" role="alert">
-                          {formErrors.deliveryArea}
-                        </span>
-                      )}
                     </div>
 
                     <div className="order-field-group">
@@ -397,7 +708,7 @@ const OrderDrawer = () => {
                         id="drawerInstructions"
                         rows={2}
                         className="order-field-textarea"
-                        placeholder="e.g. Call when at the gate, extra pepper on shawarma, custom cake note..."
+                        placeholder="e.g. Call when outside, extra pepper on shawarma, cake note..."
                         value={instructions}
                         onChange={(e) => setInstructions(e.target.value)}
                       />
@@ -406,24 +717,25 @@ const OrderDrawer = () => {
                 ) : (
                   <>
                     <div className="pickup-info-box">
-                      <span className="pickup-info-icon">📍</span>
+                      <span className="pickup-info-icon" aria-hidden="true">📍</span>
                       <div>
-                        <strong>Pickup Selected</strong>
+                        <strong>Pickup at {BRAND_INFO.location}, {BRAND_INFO.city}</strong>
                         <p>
-                          {BRAND_INFO.location}, {BRAND_INFO.city} ({BRAND_INFO.openingHours})
+                          No delivery address needed.
+                          {businessStatus.openingHours ? ` Hours: ${businessStatus.openingHours}` : ''}
                         </p>
                       </div>
                     </div>
 
                     <div className="order-field-group">
                       <label htmlFor="drawerPickupNote" className="order-field-label">
-                        Pickup Time / Special Note (Optional)
+                        Pickup Note / Preferred Time (Optional)
                       </label>
                       <textarea
                         id="drawerPickupNote"
                         rows={2}
                         className="order-field-textarea"
-                        placeholder="e.g. Will pick up by 4:30 PM, extra sauce, cake inscription..."
+                        placeholder="e.g. Will pick up by 4:30 PM, cake inscription..."
                         value={instructions}
                         onChange={(e) => setInstructions(e.target.value)}
                       />
@@ -435,29 +747,34 @@ const OrderDrawer = () => {
           )}
         </div>
 
-        {/* Footer Totals & Final WhatsApp Order CTA */}
+        {/* Footer Totals & Step Actions */}
         <div className="order-drawer-footer">
           <div className="order-summary-totals">
             <div className="summary-row">
-              <span>Items Selected</span>
-              <strong>{totalItemsCount}</strong>
+              <span>Items Subtotal</span>
+              <strong>{pricedTotal > 0 ? formatNaira(pricedTotal) : '₦0'}</strong>
             </div>
             {!isEmpty && (
               <div className="summary-row">
-                <span>Fulfilment</span>
-                <strong className="summary-fulfilment-pill">
-                  {fulfilmentMethod === 'pickup'
-                    ? `Pickup (${BRAND_INFO.location})`
-                    : 'Delivery'}
-                </strong>
+                <span>Delivery Fee</span>
+                <strong className="summary-fulfilment-pill">{deliveryFeeInfo.label}</strong>
               </div>
             )}
             <div className="summary-row summary-total-row">
-              <span>Total (Priced Items)</span>
+              <span>{exactTotalPayable !== null ? 'Total Payable' : 'Priced Items Total'}</span>
               <strong className="summary-total-amount">
-                {pricedTotal > 0 ? formatNaira(pricedTotal) : '₦0'}
+                {exactTotalPayable !== null
+                  ? formatNaira(exactTotalPayable)
+                  : pricedTotal > 0
+                    ? formatNaira(pricedTotal)
+                    : 'Quotation'}
               </strong>
             </div>
+            {!isEmpty && !deliveryFeeInfo.confirmed && fulfilmentMethod === 'delivery' && (
+              <p className="summary-custom-note">
+                Delivery fee is unconfirmed and is NOT included in the items total above. It will be confirmed on WhatsApp.
+              </p>
+            )}
             {hasCustomPriceItems && (
               <p className="summary-custom-note">
                 Includes {customItemsCount} custom-priced {customItemsCount === 1 ? 'item' : 'items'} requiring quotation on WhatsApp.
@@ -472,20 +789,44 @@ const OrderDrawer = () => {
               disabled
               aria-disabled="true"
             >
-              <span>Add items to Order on WhatsApp</span>
+              <span>Add items to Order</span>
             </button>
+          ) : step === 'review' ? (
+            <div className="review-footer-actions">
+              <button
+                type="button"
+                className="btn btn-outline review-back-btn"
+                onClick={() => setStep('cart')}
+              >
+                ← Edit
+              </button>
+              <button
+                type="button"
+                className="btn btn-whatsapp review-send-btn"
+                onClick={handleSendWhatsApp}
+                disabled={!isOnline || isClosed || hasUnavailableInCart}
+              >
+                <span>
+                  {isOnline ? 'Send Order on WhatsApp' : 'Offline — Reconnect to Send'}
+                </span>
+              </button>
+            </div>
           ) : (
             <button
               type="submit"
               form="multi-order-form"
-              className="btn btn-whatsapp order-submit-btn"
-              disabled={!isOnline}
-              aria-disabled={!isOnline}
+              className="btn btn-primary order-submit-btn"
+              disabled={isClosed || hasUnavailableInCart || isCheckingStore}
             >
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
-                <path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.664-.699c.971.53 1.848.813 2.796.813h.005c3.179 0 5.767-2.587 5.767-5.766.001-3.18-2.585-5.767-5.767-5.767zm0 10.378c-.85 0-1.68-.228-2.408-.659l-.173-.102-1.789.47.477-1.745-.112-.178c-.475-.755-.726-1.636-.725-2.544.001-2.541 2.068-4.608 4.61-4.608 2.542 0 4.609 2.067 4.61 4.608 0 2.542-2.068 4.608-4.61 4.608zm2.527-3.447c-.139-.069-.821-.405-.948-.451-.127-.046-.22-.069-.312.07-.093.139-.359.451-.44.544-.081.093-.162.104-.301.035-.139-.07-.587-.216-1.118-.689-.413-.368-.692-.823-.773-.962-.081-.139-.009-.214.061-.283.063-.062.139-.162.208-.243.069-.081.093-.139.139-.231.046-.093.023-.174-.012-.243-.035-.07-.312-.751-.428-1.029-.112-.269-.227-.233-.312-.237-.081-.005-.174-.006-.266-.006-.093 0-.243.035-.37.174-.127.139-.486.475-.486 1.157 0 .683.497 1.343.567 1.436.07.093.979 1.494 2.371 2.096.331.143.59.229.791.293.333.106.636.091.876.055.267-.04.821-.336.937-.66.116-.324.116-.602.081-.66-.035-.058-.128-.093-.267-.162z" />
-              </svg>
-              <span>{isOnline ? 'Order on WhatsApp' : 'Connect to Internet to Send Order'}</span>
+              <span>
+                {isClosed
+                  ? 'Temporarily Closed'
+                  : hasUnavailableInCart
+                    ? 'Remove Unavailable Items'
+                    : isCheckingStore
+                      ? 'Verifying Availability...'
+                      : 'Review Order →'}
+              </span>
             </button>
           )}
         </div>

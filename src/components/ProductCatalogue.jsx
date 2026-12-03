@@ -1,46 +1,66 @@
 import { useState, useMemo } from 'react';
-import { PRODUCTS, CATEGORIES } from '../data/products';
+import { PRODUCTS, MENU_GROUPS } from '../data/products';
 import ProductCard from './ProductCard';
 import './ProductCatalogue.css';
 
 const ProductCatalogue = ({ activeCategory, onSelectCategory }) => {
   const [searchQuery, setSearchQuery] = useState('');
 
-  const filteredProducts = useMemo(() => {
-    return PRODUCTS.filter((product) => {
-      // Category filter
-      const matchesCategory =
-        activeCategory === 'all' || product.category === activeCategory;
+  const normalizedQuery = searchQuery.trim().toLowerCase();
 
-      // Search filter
-      const matchesSearch =
-        product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        product.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        product.categoryName.toLowerCase().includes(searchQuery.toLowerCase());
+  const groupedSections = useMemo(() => {
+    const groupsToDisplay = MENU_GROUPS.filter((g) => g.id !== 'all').filter(
+      (g) => activeCategory === 'all' || g.id === activeCategory
+    );
 
-      return matchesCategory && matchesSearch;
-    });
-  }, [activeCategory, searchQuery]);
+    return groupsToDisplay
+      .map((group) => {
+        const items = PRODUCTS.filter((product) => {
+          if (product.menuGroup !== group.id) return false;
+          if (!normalizedQuery) return true;
+
+          const optionMatch = Array.isArray(product.priceOptions)
+            ? product.priceOptions.some((o) =>
+                o.label.toLowerCase().includes(normalizedQuery)
+              )
+            : false;
+
+          return (
+            product.name.toLowerCase().includes(normalizedQuery) ||
+            product.description.toLowerCase().includes(normalizedQuery) ||
+            group.name.toLowerCase().includes(normalizedQuery) ||
+            optionMatch
+          );
+        });
+
+        return {
+          ...group,
+          items,
+        };
+      })
+      .filter((group) => group.items.length > 0);
+  }, [activeCategory, normalizedQuery]);
+
+  const totalMatchingCount = useMemo(
+    () => groupedSections.reduce((sum, g) => sum + g.items.length, 0),
+    [groupedSections]
+  );
 
   return (
     <section id="menu" className="section catalogue-section">
       <div className="container">
-        <div className="section-header">
-          <span className="section-tag">Sweet Cravings Menu</span>
-          <h2 className="section-title">Full Product Catalogue</h2>
-          <p className="section-subtitle">
-            Explore our complete menu of handcrafted shawarma, doughnut packs, luxury cakes, and golden snacks. Every item is available for direct WhatsApp order!
-          </p>
-        </div>
+        <div className="catalogue-header-row">
+          <div>
+            <span className="section-tag">Sweet Cravings Menu</span>
+            <h2 className="catalogue-title">Our Menu</h2>
+          </div>
 
-        {/* Filter Controls: Search and Category Pills */}
-        <div className="catalogue-controls">
-          {/* Search bar */}
+          {/* Search Bar */}
           <div className="catalogue-search-wrapper">
-            <span className="search-icon">🔍</span>
+            <span className="search-icon" aria-hidden="true">🔍</span>
             <input
-              type="text"
-              placeholder="Search by treat name (e.g. Shawarma, Bento, Parfait, Meat Pie...)"
+              type="search"
+              placeholder="Search shawarma, doughnuts, meat pie, bento..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="catalogue-search-input"
@@ -52,59 +72,94 @@ const ProductCatalogue = ({ activeCategory, onSelectCategory }) => {
                 className="search-clear-btn"
                 onClick={() => setSearchQuery('')}
                 aria-label="Clear search"
+                title="Clear search"
               >
                 ✕
               </button>
             )}
           </div>
-
-          {/* Category Tabs */}
-          <div className="catalogue-category-tabs">
-            {CATEGORIES.map((cat) => {
-              const count =
-                cat.id === 'all'
-                  ? PRODUCTS.length
-                  : PRODUCTS.filter((p) => p.category === cat.id).length;
-
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  className={`category-tab-btn ${activeCategory === cat.id ? 'active' : ''}`}
-                  onClick={() => onSelectCategory(cat.id)}
-                >
-                  <span className="tab-icon">{cat.icon}</span>
-                  <span className="tab-name">{cat.name}</span>
-                  <span className="tab-count">({count})</span>
-                </button>
-              );
-            })}
-          </div>
         </div>
 
-        {/* Results summary & status */}
+        {/* Quick Group Filter / Jump Pills (All Menu shown by default) */}
+        <div className="catalogue-category-tabs" role="tablist" aria-label="Menu groups">
+          {MENU_GROUPS.map((group) => {
+            const count =
+              group.id === 'all'
+                ? PRODUCTS.length
+                : PRODUCTS.filter((p) => p.menuGroup === group.id).length;
+
+            return (
+              <button
+                key={group.id}
+                type="button"
+                role="tab"
+                aria-selected={activeCategory === group.id}
+                className={`category-tab-btn ${activeCategory === group.id ? 'active' : ''}`}
+                onClick={() => onSelectCategory(group.id)}
+              >
+                <span className="tab-icon" aria-hidden="true">{group.icon}</span>
+                <span className="tab-name">{group.shortName}</span>
+                <span className="tab-count">({count})</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Search / Filter Result Summary */}
         <div className="catalogue-results-meta">
-          <p className="results-count">
-            Showing <strong>{filteredProducts.length}</strong> {filteredProducts.length === 1 ? 'item' : 'items'}
-            {searchQuery && <span> for &ldquo;{searchQuery}&rdquo;</span>}
+          <p className="results-count" role="status" aria-live="polite">
+            Showing <strong>{totalMatchingCount}</strong> of {PRODUCTS.length} items
+            {normalizedQuery && (
+              <span>
+                {' '}
+                for &ldquo;{searchQuery.trim()}&rdquo;
+              </span>
+            )}
           </p>
-          <p className="catalogue-note">
-            💡 <em>Need custom flavors, extra sauce, or box packages? Just mention it when ordering on WhatsApp!</em>
-          </p>
+          {(normalizedQuery || activeCategory !== 'all') && (
+            <button
+              type="button"
+              className="catalogue-reset-link"
+              onClick={() => {
+                setSearchQuery('');
+                onSelectCategory('all');
+              }}
+            >
+              Show all menu items
+            </button>
+          )}
         </div>
 
-        {/* Products Grid */}
-        {filteredProducts.length > 0 ? (
-          <div className="catalogue-grid">
-            {filteredProducts.map((product) => (
-              <ProductCard key={product.id} product={product} />
+        {/* Grouped Product Sections */}
+        {groupedSections.length > 0 ? (
+          <div className="menu-groups-stack">
+            {groupedSections.map((group) => (
+              <div key={group.id} id={`menu-group-${group.id}`} className="menu-group-block">
+                <div className="menu-group-header">
+                  <h3 className="menu-group-title">
+                    <span aria-hidden="true">{group.icon}</span>
+                    <span>{group.name}</span>
+                  </h3>
+                  <span className="menu-group-count">
+                    {group.items.length} {group.items.length === 1 ? 'item' : 'items'}
+                  </span>
+                </div>
+
+                <div className="catalogue-grid">
+                  {group.items.map((product) => (
+                    <ProductCard key={product.id} product={product} />
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
         ) : (
-          <div className="catalogue-empty">
-            <span className="empty-icon">🍰</span>
-            <h3>No treats found matching your search</h3>
-            <p>Try searching for another favorite bite or select &ldquo;All Cravings&rdquo; above.</p>
+          <div className="catalogue-empty" role="status">
+            <span className="empty-icon" aria-hidden="true">🍰</span>
+            <h3>No products matched &ldquo;{searchQuery.trim()}&rdquo;</h3>
+            <p>
+              Try searching for another treat (e.g. Shawarma, Doughnuts, Meat Pie, Parfait, or Bento Cake) or clear your filter.
+            </p>
             <button
               type="button"
               className="btn btn-primary"
@@ -113,7 +168,7 @@ const ProductCatalogue = ({ activeCategory, onSelectCategory }) => {
                 onSelectCategory('all');
               }}
             >
-              Reset Filters
+              Clear Search &amp; Show All
             </button>
           </div>
         )}

@@ -1,11 +1,89 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+
+const loadLocalEnvFiles = () => {
+  ['.env', '.env.local'].forEach((file) => {
+    const filePath = path.resolve(process.cwd(), file);
+    if (!fs.existsSync(filePath)) return;
+    const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
+    lines.forEach((line) => {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) return;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx === -1) return;
+      const key = trimmed.slice(0, eqIdx).trim();
+      let val = trimmed.slice(eqIdx + 1).trim();
+      if (
+        (val.startsWith('"') && val.endsWith('"')) ||
+        (val.startsWith("'") && val.endsWith("'"))
+      ) {
+        val = val.slice(1, -1);
+      }
+      if (key && !(key in process.env)) {
+        process.env[key] = val;
+      }
+    });
+  });
+};
+
+const localApiPlugin = () => {
+  const attachMiddleware = (middlewares) => {
+    loadLocalEnvFiles();
+    middlewares.use(async (req, res, next) => {
+      const urlPath = (req.url || '').split('?')[0];
+      if (!urlPath.startsWith('/api/')) {
+        return next();
+      }
+
+      try {
+        let handlerModule = null;
+        if (urlPath === '/api/store-state') {
+          handlerModule = await import('./api/store-state.js');
+        } else if (urlPath === '/api/admin/login') {
+          handlerModule = await import('./api/admin/login.js');
+        } else if (urlPath === '/api/admin/logout') {
+          handlerModule = await import('./api/admin/logout.js');
+        } else if (urlPath === '/api/admin/session') {
+          handlerModule = await import('./api/admin/session.js');
+        } else if (urlPath === '/api/admin/store-state') {
+          handlerModule = await import('./api/admin/store-state.js');
+        }
+
+        if (!handlerModule || typeof handlerModule.default !== 'function') {
+          res.statusCode = 404;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ error: 'API route not found' }));
+          return;
+        }
+
+        await handlerModule.default(req, res);
+      } catch (err) {
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: err.message || 'Internal server error' }));
+      }
+    });
+  };
+
+  return {
+    name: 'sweet-cravings-local-api',
+    configureServer(server) {
+      attachMiddleware(server.middlewares);
+    },
+    configurePreviewServer(server) {
+      attachMiddleware(server.middlewares);
+    },
+  };
+};
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
     react(),
+    localApiPlugin(),
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: [
@@ -54,6 +132,10 @@ export default defineConfig({
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
+          {
+            urlPattern: /^\/api\/.*/i,
+            handler: 'NetworkOnly',
+          },
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
             handler: 'StaleWhileRevalidate',
